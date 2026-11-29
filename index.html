@@ -139,6 +139,29 @@
     nav a{white-space:nowrap} nav .navnote{display:none}
     main{padding-top:18px} .hero h1{font-size:28px} .live span.txt{display:none}
   }
+
+  .stage{display:grid; grid-template-columns:1fr 340px; gap:14px; margin-top:14px; align-items:start}
+  @media (max-width:900px){.stage{grid-template-columns:1fr}}
+  .stage .chartwrap{background:var(--surface); border:1px solid var(--border); border-radius:var(--radius); overflow:hidden}
+  .stage iframe.chart{width:100%; height:430px; border:0; display:block}
+  .statgrid{display:grid; grid-template-columns:repeat(auto-fit,minmax(128px,1fr)); gap:10px; margin-top:12px}
+  .stat{background:var(--surface); border:1px solid var(--border); border-radius:12px; padding:11px 13px}
+  .stat .k{color:var(--muted); font-size:11px; text-transform:uppercase; letter-spacing:.7px}
+  .stat .v{font-weight:700; font-size:16.5px; margin-top:4px; font-family:"Space Grotesk"}
+  .trade{background:linear-gradient(180deg, var(--surface2), var(--surface)); border:1px solid var(--border); border-radius:var(--radius); padding:16px}
+  .trade .seg{display:flex; background:var(--surface); border:1px solid var(--border); border-radius:999px; padding:4px; gap:4px; margin-top:12px}
+  .trade .seg button{flex:1; border:0; border-radius:999px; padding:8px 0; font-weight:700; cursor:pointer; background:transparent; color:var(--muted); font-family:inherit; font-size:14px}
+  .trade .seg button.on-buy{background:var(--green); color:#052e1f}
+  .trade .seg button.on-sell{background:var(--red); color:#2b0606}
+  .trade .amt{width:100%; box-sizing:border-box; background:var(--surface); border:1px solid var(--border2); border-radius:12px; color:var(--text); font-size:20px; font-weight:700; padding:12px 14px; margin-top:10px; font-family:"Space Grotesk"}
+  .trade .chips{display:flex; gap:7px; margin-top:9px; flex-wrap:wrap}
+  .trade .chips button{background:var(--surface3); color:var(--text); border:1px solid var(--border2); border-radius:999px; padding:5px 12px; cursor:pointer; font-size:13px; font-family:inherit}
+  .trade .chips button:hover{border-color:var(--mint); color:var(--mint)}
+  .trade .trow{display:flex; justify-content:space-between; align-items:center; color:var(--muted); font-size:13.5px; margin-top:11px; gap:10px}
+  .trade .trow b{color:var(--text); font-weight:600; text-align:right}
+  .trade select{background:var(--surface); color:var(--text); border:1px solid var(--border2); border-radius:8px; padding:4px 7px; font-family:inherit}
+  .trade .exec{width:100%; margin-top:12px; padding:13px 0; font-size:15.5px; border-radius:12px}
+  .trade .exec:disabled{opacity:.45; cursor:not-allowed; filter:none}
 </style>
 </head>
 <body>
@@ -216,8 +239,8 @@
           <button class="btn btn-primary" id="scanBtn">Run Full Scan</button>
         </div>
         <div class="status" id="scanStatus"></div>
+        <div class="result" id="tokenStage"></div>
         <div class="result" id="scanResult"></div>
-        <div class="result" id="quickResult"></div>
       </div>
     </div>
 
@@ -303,6 +326,7 @@
   Data: bot snapshot via Cloudflare, DexScreener, RugCheck. Code on GitHub, data bridge on Cloudflare.
 </footer>
 
+<script src="https://cdn.jsdelivr.net/npm/@solana/web3.js@1.98.4/lib/index.iife.min.js"></script>
 <script>
 const API = "https://rans-farming-api.rwardana040902.workers.dev";
 const RPC_URL = "https://api.mainnet-beta.solana.com";
@@ -538,8 +562,9 @@ function productEvidence(info) {
   if (!info) return {level: "Unknown", socials: [], sites: []};
   return {level: strong ? "Strong (docs/code linked)" : (sites.length ? "Medium (website only)" : "None"), socials, sites};
 }
+let stagePair = null;
 async function quickPreview(mint) {
-  const out = $("quickResult");
+  const stage = $("tokenStage");
   let pair = null, rug = null;
   try {
     const r = await fetch("https://api.dexscreener.com/latest/dex/tokens/" + mint);
@@ -552,35 +577,58 @@ async function quickPreview(mint) {
     const r = await fetch("https://api.rugcheck.xyz/v1/tokens/" + mint + "/report/summary");
     if (r.ok) rug = await r.json();
   } catch (e) {}
-  if (!pair && !rug) { out.innerHTML = ""; return; }
-  const ev = productEvidence(pair ? pair.info : null);
-  const cells = [];
-  if (pair) {
-    cells.push(["Price", pair.priceUsd ? "$" + pair.priceUsd : "—"]);
-    cells.push(["Market Cap", fmtUsd(pair.marketCap)]);
-    cells.push(["Liquidity", fmtUsd((pair.liquidity || {}).usd)]);
-    cells.push(["24h Change", pair.priceChange && pair.priceChange.h24 !== undefined ? pair.priceChange.h24 + "%" : "—"]);
+  if (!pair) { stage.innerHTML = ""; stagePair = null; return; }
+  const bt = pair.baseToken || {};
+  stagePair = {pairAddress: pair.pairAddress, symbol: bt.symbol || "?", name: bt.name || ""};
+  const info = pair.info || {};
+  const icon = info.imageUrl || "";
+  const ev = productEvidence(info);
+  const stats = [
+    ["Price", pair.priceUsd ? "$" + pair.priceUsd : "—"],
+    ["Market Cap", fmtUsd(pair.marketCap)],
+    ["Liquidity", fmtUsd((pair.liquidity || {}).usd)],
+    ["24h Volume", fmtUsd((pair.volume || {}).h24)],
+    ["24h Change", pair.priceChange && pair.priceChange.h24 !== undefined ? pair.priceChange.h24 + "%" : "—"],
+    ["Buys / Sells 24h", pair.txns && pair.txns.h24 ? pair.txns.h24.buys + " / " + pair.txns.h24.sells : "—"],
+  ];
+  if (rug && rug.token) {
+    stats.push(["Mint Authority", rug.token.mintAuthority ? "STILL ACTIVE" : "Revoked"]);
+    stats.push(["Freeze Authority", rug.token.freezeAuthority ? "STILL ACTIVE" : "Revoked"]);
   }
-  if (rug) {
-    const tok = rug.token || {};
-    cells.push(["Mint Authority", tok.mintAuthority ? "STILL ACTIVE ⚠️" : "Revoked ✅"]);
-    cells.push(["Freeze Authority", tok.freezeAuthority ? "STILL ACTIVE ⚠️" : "Revoked ✅"]);
-  }
-  cells.push(["Product Evidence (quick)", ev.level]);
-  out.innerHTML = `<div class="meta" style="color:var(--muted); font-size:12.5px; margin-top:16px">Instant preview (DexScreener/RugCheck) while the full bot scan runs:</div>
-    <div class="kv" style="margin-top:8px">${cells.map(c => `<div class="cell"><div class="k">${c[0]}</div><div class="v">${esc(String(c[1]))}</div></div>`).join("")}</div>`;
+  stats.push(["Product Evidence (quick)", ev.level]);
+  const embed = "https://dexscreener.com/solana/" + pair.pairAddress + "?embed=1&theme=dark&info=0&trades=0";
+  stage.innerHTML = `
+  <div class="tok" style="margin-top:16px">
+    <div class="top">${icon ? `<img class="icon" src="${esc(icon)}" alt="">` : ""}
+      <span class="sym">${esc(bt.name || bt.symbol || "?")}</span>
+      <span class="meta" style="margin-top:0">$${esc(bt.symbol || "?")}</span>
+      ${pair.dexId ? `<span class="badge tg">${esc(pair.dexId)}</span>` : ""}
+      <span class="badge tg mono">${esc(short(mint))}</span>
+      <span class="score" id="stageVerdict"></span>
+    </div>
+  </div>
+  <div class="statgrid">${stats.map(s => `<div class="stat"><div class="k">${s[0]}</div><div class="v">${esc(String(s[1]))}</div></div>`).join("")}</div>
+  <div class="stage">
+    <div class="chartwrap"><iframe class="chart" src="${esc(embed)}" title="Price chart" loading="lazy"></iframe></div>
+    <div class="trade" id="tradePanel"></div>
+  </div>`;
+  renderTradePanel(mint);
 }
 async function startScan(mint) {
   const st = $("scanStatus"), out = $("scanResult");
   mint = (mint || "").trim();
   if (!isAddr(mint)) { st.textContent = "That does not look like a valid Solana address."; out.innerHTML = ""; return; }
-  out.innerHTML = ""; $("quickResult").innerHTML = "";
+  out.innerHTML = ""; $("tokenStage").innerHTML = ""; stagePair = null;
   st.textContent = "Filing the full scan with the bot's engine…";
   quickPreview(mint);
   try {
     const res = await runJob("scan", mint, 200, st, "Full scan");
     st.textContent = res ? "" : "The scan did not finish in time. Try again in a moment.";
     out.innerHTML = res ? renderJobResult(res) : "";
+    if (res && res.kind === "scan" && res.report && res.report.scoring) {
+      const sv = $("stageVerdict");
+      if (sv) sv.textContent = res.report.scoring.score + "/100 · " + (res.report.scoring.verdict || "");
+    }
   } catch (e) {
     st.textContent = "Could not reach the job bridge: " + e.message;
   }
@@ -779,6 +827,208 @@ $("cmdGrid").innerHTML = COMMANDS.map(c =>
   `<div class="cmd"><div class="c">${c[0]}</div><div class="d">${c[1]}</div>
    <div class="b"><span class="badge ${c[2] ? "web" : "tg"}">${c[2] ? "ON THE WEB" : "TELEGRAM"}</span></div></div>`).join("");
 
+/* ---------- Trade panel: Jupiter quotes, wallet-signed execution ----------
+   Non-custodial by design: this page builds an UNSIGNED swap transaction via
+   Jupiter's free lite API; the user's own wallet (Phantom/Solflare) shows the
+   approval popup and signs. No keys ever touch this page, nothing is sent
+   without the wallet popup, and there is no automatic mode. */
+const JUP = "https://lite-api.jup.ag/swap/v1";
+const SOL_MINT = "So11111111111111111111111111111111111111112";
+const trade = {mint: null, symbol: "?", side: "buy", decimals: null, tokBalRaw: null, quote: null, busy: false};
+
+function fmtTok(raw, dec) {
+  if (raw === null || raw === undefined || dec === null || dec === undefined) return "—";
+  const v = Number(raw) / Math.pow(10, dec);
+  return v.toLocaleString("en-US", {maximumFractionDigits: v >= 1000 ? 2 : (v >= 1 ? 4 : 6)});
+}
+async function rpcCall(method, params) {
+  const r = await fetch(RPC_URL, {method: "POST", headers: {"Content-Type": "application/json"},
+    body: JSON.stringify({jsonrpc: "2.0", id: 1, method, params})});
+  const j = await r.json();
+  if (j.error) throw new Error(j.error.message || "RPC error");
+  return j.result;
+}
+async function tradeTokenBalance() {
+  if (!walletAddr || !trade.mint) { trade.tokBalRaw = null; return; }
+  try {
+    const res = await rpcCall("getTokenAccountsByOwner", [walletAddr, {mint: trade.mint}, {encoding: "jsonParsed"}]);
+    let sum = 0;
+    (res.value || []).forEach(a => { sum += Number(a.account.data.parsed.info.tokenAmount.amount); });
+    trade.tokBalRaw = sum;
+  } catch (e) { trade.tokBalRaw = null; }
+  if (trade.side === "sell") tradeShowBalance();
+}
+async function tradeShowBalance() {
+  const el = $("tradeBal");
+  if (!el) return;
+  if (!walletAddr) { el.textContent = "wallet not connected"; return; }
+  if (trade.side === "sell") {
+    el.textContent = trade.tokBalRaw === null ? "—" : fmtTok(trade.tokBalRaw, trade.decimals) + " " + trade.symbol;
+    return;
+  }
+  try {
+    const res = await rpcCall("getBalance", [walletAddr]);
+    el.textContent = (res.value / 1e9).toFixed(4) + " SOL";
+  } catch (e) { el.textContent = "—"; }
+}
+function tradeInvalidate() {
+  trade.quote = null;
+  const q = $("tradeQuote"); if (q) q.innerHTML = "";
+  tradeSyncExec();
+}
+function tradeSyncExec() {
+  const x = $("tradeExec");
+  if (!x) return;
+  let ok = !!trade.quote && !trade.busy && !!walletAddr;
+  const chk = $("tradeImpactOk");
+  if (ok && chk && !chk.checked) ok = false;
+  x.disabled = !ok;
+  x.textContent = !walletAddr ? "Connect wallet to trade"
+    : (trade.side === "buy" ? "Buy " + trade.symbol : "Sell " + trade.symbol);
+}
+function tradeUpdateSide() {
+  const b = $("tradeBuyBtn"), s = $("tradeSellBtn");
+  if (!b || !s) return;
+  b.className = trade.side === "buy" ? "on-buy" : "";
+  s.className = trade.side === "sell" ? "on-sell" : "";
+  $("tradePayLabel").textContent = trade.side === "buy" ? "You pay (SOL)" : "You pay (" + trade.symbol + ")";
+  const chips = $("tradeChips");
+  if (trade.side === "buy") {
+    chips.innerHTML = [0.01, 0.05, 0.1, 0.25].map(v => `<button type="button" data-amt="${v}">${v}</button>`).join("");
+    chips.querySelectorAll("button").forEach(btn => btn.addEventListener("click", () => {
+      $("tradeAmt").value = btn.dataset.amt; tradeInvalidate();
+    }));
+  } else {
+    chips.innerHTML = [25, 50, 75, 100].map(v => `<button type="button" data-pct="${v}">${v}%</button>`).join("");
+    chips.querySelectorAll("button").forEach(btn => btn.addEventListener("click", () => {
+      if (trade.tokBalRaw === null || trade.decimals === null) return;
+      const raw = Math.floor(trade.tokBalRaw * Number(btn.dataset.pct) / 100);
+      $("tradeAmt").value = raw / Math.pow(10, trade.decimals);
+      tradeInvalidate();
+    }));
+  }
+  tradeInvalidate();
+  tradeShowBalance();
+}
+function renderTradePanel(mint) {
+  const p = $("tradePanel");
+  if (!p) return;
+  trade.mint = mint;
+  trade.symbol = (stagePair && stagePair.symbol) || "?";
+  trade.side = "buy"; trade.decimals = null; trade.tokBalRaw = null; trade.quote = null; trade.busy = false;
+  if (mint === SOL_MINT) {
+    p.innerHTML = `<b style="font-family:'Space Grotesk'">Trade</b>
+      <div style="color:var(--muted); font-size:13px; margin-top:10px; line-height:1.55">This is SOL itself — there is nothing to swap. Scan a token to trade it.</div>`;
+    return;
+  }
+  p.innerHTML = `
+    <div style="display:flex; align-items:baseline; gap:8px; flex-wrap:wrap">
+      <b style="font-family:'Space Grotesk'; font-size:16px">Trade</b>
+      <span style="color:var(--muted); font-size:12px">via Jupiter · signed in your wallet</span>
+    </div>
+    <div class="seg">
+      <button id="tradeBuyBtn" type="button">Buy</button>
+      <button id="tradeSellBtn" type="button">Sell</button>
+    </div>
+    <div class="trow"><span id="tradePayLabel">You pay (SOL)</span><span>Balance: <b id="tradeBal">—</b></span></div>
+    <input class="amt" id="tradeAmt" type="text" inputmode="decimal" placeholder="0.0" autocomplete="off">
+    <div class="chips" id="tradeChips"></div>
+    <div class="trow"><span>Slippage</span>
+      <select id="tradeSlip"><option value="50">0.5%</option><option value="100" selected>1%</option><option value="300">3%</option></select></div>
+    <div id="tradeQuote"></div>
+    <button class="btn exec" id="tradeQuoteBtn" type="button">Get Quote</button>
+    <button class="btn btn-primary exec" id="tradeExec" type="button" disabled>Connect wallet to trade</button>
+    <div class="status" id="tradeMsg" style="margin-top:10px"></div>
+    <div style="color:var(--muted); font-size:12px; line-height:1.55; margin-top:10px">
+      Non-custodial: this page only prepares an unsigned transaction. Your wallet shows the
+      approval popup and signs — nothing can be sent without it, and there is no automatic mode.
+    </div>`;
+  $("tradeBuyBtn").addEventListener("click", () => { trade.side = "buy"; tradeUpdateSide(); });
+  $("tradeSellBtn").addEventListener("click", () => { trade.side = "sell"; tradeUpdateSide(); });
+  $("tradeAmt").addEventListener("input", tradeInvalidate);
+  $("tradeSlip").addEventListener("change", tradeInvalidate);
+  $("tradeQuoteBtn").addEventListener("click", tradeGetQuote);
+  $("tradeExec").addEventListener("click", tradeExecute);
+  tradeUpdateSide();
+  rpcCall("getAccountInfo", [mint, {encoding: "jsonParsed"}])
+    .then(info => { trade.decimals = info.value.data.parsed.info.decimals; tradeTokenBalance(); tradeShowBalance(); })
+    .catch(() => {});
+  tradeTokenBalance();
+}
+async function tradeGetQuote() {
+  const msg = $("tradeMsg");
+  msg.textContent = "";
+  const amtStr = $("tradeAmt").value.trim();
+  const slip = Number($("tradeSlip").value);
+  let inMint, outMint, amountRaw, outDec, outSym;
+  if (trade.side === "buy") {
+    const sol = parseFloat(amtStr);
+    if (!sol || sol <= 0) { msg.textContent = "Enter an amount of SOL first."; return; }
+    amountRaw = Math.round(sol * 1e9);
+    inMint = SOL_MINT; outMint = trade.mint; outDec = trade.decimals; outSym = trade.symbol;
+  } else {
+    const tok = parseFloat(amtStr);
+    if (!tok || tok <= 0 || trade.decimals === null) { msg.textContent = "Enter a token amount first."; return; }
+    amountRaw = Math.round(tok * Math.pow(10, trade.decimals));
+    if (trade.tokBalRaw !== null && amountRaw > trade.tokBalRaw) { msg.textContent = "That is more than your token balance."; return; }
+    inMint = trade.mint; outMint = SOL_MINT; outDec = 9; outSym = "SOL";
+  }
+  $("tradeQuote").innerHTML = `<div class="trow"><span>Fetching quote from Jupiter…</span></div>`;
+  try {
+    const u = `${JUP}/quote?inputMint=${inMint}&outputMint=${outMint}&amount=${amountRaw}&slippageBps=${slip}`;
+    const r = await fetch(u);
+    const q = await r.json();
+    if (!r.ok || q.error || !q.outAmount) throw new Error(q.error || ("HTTP " + r.status));
+    trade.quote = q;
+    const impact = Number(q.priceImpactPct || 0) * 100;
+    const impactStyle = impact > 15 ? "color:var(--red)" : (impact > 5 ? "color:var(--amber)" : "");
+    $("tradeQuote").innerHTML = `
+      <div class="trow"><span>You receive ≈</span><b>${fmtTok(q.outAmount, outDec)} ${esc(outSym)}</b></div>
+      <div class="trow"><span>Minimum received</span><b>${fmtTok(q.otherAmountThreshold, outDec)} ${esc(outSym)}</b></div>
+      <div class="trow"><span>Price impact</span><b style="${impactStyle}">${impact.toFixed(2)}%</b></div>
+      <div class="trow"><span>Platform fee</span><b>0% · network fee applies</b></div>
+      ${impact > 15 ? `<label style="display:flex; gap:8px; margin-top:11px; color:var(--red); font-size:13px; line-height:1.45"><input type="checkbox" id="tradeImpactOk"> I understand the price impact is very high (over 15%).</label>` : ""}`;
+    const ok = $("tradeImpactOk");
+    if (ok) ok.addEventListener("change", tradeSyncExec);
+    tradeSyncExec();
+  } catch (e) {
+    trade.quote = null;
+    $("tradeQuote").innerHTML = `<div class="trow"><span style="color:var(--amber)">No route, or the quote failed: ${esc(e.message)}</span></div>`;
+    tradeSyncExec();
+  }
+}
+async function tradeExecute() {
+  if (!trade.quote || trade.busy) return;
+  const msg = $("tradeMsg");
+  if (!window.solanaWeb3) { msg.textContent = "The web3 library did not load (network). Reload the page and try again."; return; }
+  provider = provider || getProvider();
+  if (!provider || !walletAddr) { msg.textContent = "Connect your wallet first (top right)."; return; }
+  trade.busy = true; tradeSyncExec();
+  msg.textContent = "Building the transaction…";
+  try {
+    const r = await fetch(JUP + "/swap", {method: "POST", headers: {"Content-Type": "application/json"},
+      body: JSON.stringify({quoteResponse: trade.quote, userPublicKey: walletAddr, wrapAndUnwrapSol: true, dynamicComputeUnitLimit: true})});
+    const j = await r.json();
+    if (!r.ok || !j.swapTransaction) throw new Error(j.error || ("HTTP " + r.status));
+    const bytes = Uint8Array.from(atob(j.swapTransaction), c => c.charCodeAt(0));
+    const tx = solanaWeb3.VersionedTransaction.deserialize(bytes);
+    msg.textContent = "Waiting for your wallet approval…";
+    const sent = await provider.signAndSendTransaction(tx);
+    const sig = sent.signature || sent;
+    msg.innerHTML = `✅ Sent. <a href="https://solscan.io/tx/${esc(String(sig))}" target="_blank" rel="noopener">View on Solscan</a>`;
+    tradeInvalidate();
+    refreshHeaderBalance();
+    setTimeout(tradeTokenBalance, 4000);
+  } catch (e) {
+    if (e && e.code === 4001) msg.textContent = "You rejected the transaction in your wallet. Nothing was sent.";
+    else msg.textContent = "Trade failed: " + (e.message || e);
+  }
+  trade.busy = false; tradeSyncExec();
+}
+function tradeWalletChanged() {
+  if ($("tradePanel") && trade.mint) { tradeTokenBalance(); tradeShowBalance(); tradeSyncExec(); }
+}
+
 /* ---------- Wallet connect (read-only, non-custodial) ---------- */
 let provider = null, walletAddr = null;
 function getProvider() {
@@ -806,12 +1056,14 @@ async function connectWallet() {
     $("walletPanel").className = "wallet-panel on";
     $("walletAddr").textContent = walletAddr;
     refreshHeaderBalance();
+    tradeWalletChanged();
     if (provider.on) provider.on("disconnect", disconnectWallet);
   } catch (e) {}
 }
 function disconnectWallet() {
   if (provider && provider.disconnect) provider.disconnect().catch(() => {});
   walletAddr = null;
+  tradeWalletChanged();
   $("connectBtn").style.display = "";
   $("walletPanel").className = "wallet-panel";
 }
