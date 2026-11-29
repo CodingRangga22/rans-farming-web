@@ -732,11 +732,11 @@ function feedCard(p, extra) {
       <a href="#/scanner" data-scan="${addr}">Full scan</a>
     </div></div>`;
 }
-async function loadFeed(kind) {
-  if (feedLoaded && kind === loadFeed._last) return;
+async function loadFeed(kind, force) {
+  if (!force && feedLoaded && kind === loadFeed._last) return;
   const isNew = kind === "new";
   const st = $(isNew ? "newStatus" : "trendStatus"), list = $(isNew ? "newList" : "trendList");
-  st.textContent = "Loading…";
+  if (!list.children.length) st.textContent = "Loading…";
   try {
     const url = isNew ? "https://api.dexscreener.com/token-profiles/latest/v1"
                       : "https://api.dexscreener.com/token-boosts/top/v1";
@@ -748,7 +748,7 @@ async function loadFeed(kind) {
     list.querySelectorAll("[data-scan]").forEach(a => a.addEventListener("click", e => {
       e.preventDefault(); gotoScan(a.dataset.scan);
     }));
-    st.textContent = items.length ? `Showing ${items.length} Solana tokens · source: DexScreener` : "No Solana tokens in this feed right now.";
+    st.textContent = items.length ? `Showing ${items.length} Solana tokens · source: DexScreener · updated ${new Date().toLocaleTimeString("en-GB")} · auto-refresh 60s` : "No Solana tokens in this feed right now.";
     feedLoaded = true; loadFeed._last = kind;
   } catch (e) { st.textContent = "Feed unreachable from your network right now."; }
 }
@@ -821,6 +821,10 @@ $("disconnectBtn").addEventListener("click", disconnectWallet);
 route();
 loadData();
 setInterval(loadData, 60000);
+setInterval(() => {
+  if (location.hash === "#/new") loadFeed("new", true);
+  else if (location.hash === "#/trending") loadFeed("trending", true);
+}, 60000);
 </script>
 </body>
 </html>
