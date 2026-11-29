@@ -162,6 +162,11 @@
   .trade select{background:var(--surface); color:var(--text); border:1px solid var(--border2); border-radius:8px; padding:4px 7px; font-family:inherit}
   .trade .exec{width:100%; margin-top:12px; padding:13px 0; font-size:15.5px; border-radius:12px}
   .trade .exec:disabled{opacity:.45; cursor:not-allowed; filter:none}
+
+  .modal{position:fixed; inset:0; background:rgba(2,8,5,.72); backdrop-filter:blur(3px); z-index:60; overflow-y:auto}
+  .modal-card{position:relative; max-width:780px; margin:4vh auto; background:var(--surface); border:1px solid var(--border2); border-radius:var(--radius); padding:22px 22px 26px; box-shadow:0 24px 60px rgba(0,0,0,.5)}
+  .modal-x{position:sticky; top:0; float:right; background:var(--surface3); color:var(--text); border:1px solid var(--border2); border-radius:999px; width:34px; height:34px; cursor:pointer; font-size:15px; z-index:2}
+  .modal-x:hover{border-color:var(--mint); color:var(--mint)}
 </style>
 </head>
 <body>
@@ -605,6 +610,7 @@ async function quickPreview(mint) {
       ${pair.dexId ? `<span class="badge tg">${esc(pair.dexId)}</span>` : ""}
       <span class="badge tg mono">${esc(short(mint))}</span>
       <span class="score" id="stageVerdict"></span>
+      <button class="btn btn-primary" id="stageInfoBtn" type="button" style="display:none; padding:7px 14px">ⓘ Scan Details</button>
     </div>
   </div>
   <div class="statgrid">${stats.map(s => `<div class="stat"><div class="k">${s[0]}</div><div class="v">${esc(String(s[1]))}</div></div>`).join("")}</div>
@@ -613,21 +619,31 @@ async function quickPreview(mint) {
     <div class="trade" id="tradePanel"></div>
   </div>`;
   renderTradePanel(mint);
+  const ib = $("stageInfoBtn");
+  if (ib) ib.addEventListener("click", openScanModal);
 }
 async function startScan(mint) {
   const st = $("scanStatus"), out = $("scanResult");
   mint = (mint || "").trim();
   if (!isAddr(mint)) { st.textContent = "That does not look like a valid Solana address."; out.innerHTML = ""; $("tokenStage").innerHTML = ""; stagePair = null; return; }
   out.innerHTML = ""; $("tokenStage").innerHTML = ""; stagePair = null;
+  $("scanModalBody").innerHTML = ""; closeScanModal();
   st.textContent = "Filing the full scan with the bot's engine…";
   quickPreview(mint);
   try {
     const res = await runJob("scan", mint, 200, st, "Full scan");
     st.textContent = res ? "" : "The scan did not finish in time. Try again in a moment.";
-    out.innerHTML = res ? renderJobResult(res) : "";
-    if (res && res.kind === "scan" && res.report && res.report.scoring) {
-      const sv = $("stageVerdict");
-      if (sv) sv.textContent = res.report.scoring.score + "/100 · " + (res.report.scoring.verdict || "");
+    if (res && res.kind === "scan") {
+      $("scanModalBody").innerHTML = renderJobResult(res);
+      out.innerHTML = "";
+      const ib = $("stageInfoBtn");
+      if (ib) ib.style.display = "";
+      if (res.report && res.report.scoring) {
+        const sv = $("stageVerdict");
+        if (sv) sv.textContent = res.report.scoring.score + "/100 · " + (res.report.scoring.verdict || "");
+      }
+    } else {
+      out.innerHTML = res ? renderJobResult(res) : "";
     }
   } catch (e) {
     st.textContent = "Could not reach the job bridge: " + e.message;
@@ -1076,6 +1092,12 @@ function disconnectWallet() {
 $("connectBtn").addEventListener("click", connectWallet);
 $("disconnectBtn").addEventListener("click", disconnectWallet);
 
+function openScanModal() { $("scanModal").style.display = "block"; }
+function closeScanModal() { $("scanModal").style.display = "none"; }
+$("scanModalX").addEventListener("click", closeScanModal);
+$("scanModal").addEventListener("click", e => { if (e.target === $("scanModal")) closeScanModal(); });
+document.addEventListener("keydown", e => { if (e.key === "Escape") closeScanModal(); });
+
 route();
 loadData();
 setInterval(loadData, 60000);
@@ -1084,5 +1106,11 @@ setInterval(() => {
   else if (location.hash === "#/trending") loadFeed("trending", true);
 }, 60000);
 </script>
+<div class="modal" id="scanModal" style="display:none">
+  <div class="modal-card">
+    <button class="modal-x" id="scanModalX" type="button" aria-label="Close">✕</button>
+    <div id="scanModalBody"></div>
+  </div>
+</div>
 </body>
 </html>
