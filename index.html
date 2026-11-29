@@ -1,0 +1,272 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>Rans Farming — Solana Screening Dashboard</title>
+<meta name="description" content="Live screening dashboard of the Rans Farming Telegram bot: recommendations, watched wallets, and performance. Non-custodial, screening only.">
+<style>
+  :root{
+    --bg:#08130d; --bg2:#0b1a12; --surface:#0f2318; --surface2:#123020;
+    --border:#1e4630; --mint:#5eead4; --green:#34d399; --text:#e8f6ef;
+    --muted:#93bda6; --red:#f87171; --amber:#fbbf24;
+  }
+  *{box-sizing:border-box; margin:0; padding:0}
+  body{background:radial-gradient(1200px 600px at 70% -10%, #123524 0%, var(--bg) 55%); color:var(--text);
+       font-family:"Segoe UI", system-ui, -apple-system, Roboto, Helvetica, Arial, sans-serif; min-height:100vh}
+  a{color:var(--mint); text-decoration:none}
+  a:hover{text-decoration:underline}
+  .wrap{max-width:1120px; margin:0 auto; padding:0 20px 48px}
+
+  header{position:sticky; top:0; z-index:10; backdrop-filter:blur(10px);
+         background:rgba(8,19,13,.82); border-bottom:1px solid var(--border)}
+  .bar{max-width:1120px; margin:0 auto; padding:14px 20px; display:flex; align-items:center; gap:16px}
+  .logo{display:flex; align-items:center; gap:12px; font-weight:800; letter-spacing:.4px; font-size:19px}
+  .logo .mark{width:36px; height:36px; border-radius:10px; display:grid; place-items:center;
+              background:linear-gradient(135deg, var(--green), var(--mint)); color:#06251a; font-size:19px}
+  .logo small{display:block; font-weight:500; font-size:11px; color:var(--muted); letter-spacing:.2px}
+  .spacer{flex:1}
+  .live{display:flex; align-items:center; gap:8px; color:var(--muted); font-size:13px}
+  .dot{width:9px; height:9px; border-radius:50%; background:var(--green); box-shadow:0 0 10px var(--green)}
+  .dot.stale{background:var(--amber); box-shadow:0 0 10px var(--amber)}
+  button{cursor:pointer; border:none; font:inherit}
+  .btn-connect{background:linear-gradient(135deg, var(--green), var(--mint)); color:#052e1f;
+               font-weight:700; padding:10px 18px; border-radius:12px; font-size:14px}
+  .btn-connect:hover{filter:brightness(1.07)}
+  .btn-ghost{background:transparent; color:var(--muted); border:1px solid var(--border);
+             padding:9px 14px; border-radius:12px; font-size:13px}
+
+  .hero{padding:38px 0 8px}
+  .hero h1{font-size:40px; line-height:1.08; font-weight:800}
+  .hero h1 .grad{background:linear-gradient(90deg, var(--green), var(--mint));
+                 -webkit-background-clip:text; background-clip:text; color:transparent}
+  .hero p{color:var(--muted); margin-top:10px; max-width:640px; font-size:15px; line-height:1.55}
+
+  .wallet-panel{margin-top:22px; background:var(--surface); border:1px solid var(--border);
+                border-radius:16px; padding:16px 18px; display:none; align-items:center; gap:14px; flex-wrap:wrap}
+  .wallet-panel.on{display:flex}
+  .wallet-panel .addr{font-family:ui-monospace, Consolas, monospace; font-size:14px}
+  .wallet-panel .bal{font-weight:800; font-size:18px; color:var(--mint)}
+  .wallet-panel .note{color:var(--muted); font-size:12px; width:100%}
+
+  .cards{display:grid; grid-template-columns:repeat(auto-fit, minmax(160px, 1fr)); gap:14px; margin-top:26px}
+  .card{background:var(--surface); border:1px solid var(--border); border-radius:16px; padding:16px}
+  .card .k{color:var(--muted); font-size:12px; text-transform:uppercase; letter-spacing:.8px}
+  .card .v{font-size:24px; font-weight:800; margin-top:6px}
+  .card .v.pos{color:var(--green)} .card .v.neg{color:var(--red)}
+
+  section{margin-top:36px}
+  section h2{font-size:20px; font-weight:800; display:flex; align-items:center; gap:10px}
+  section h2 .pill{font-size:11px; font-weight:700; color:#052e1f; background:var(--mint);
+                   border-radius:999px; padding:3px 10px; letter-spacing:.4px}
+  section .sub{color:var(--muted); font-size:13px; margin-top:4px}
+  .empty{margin-top:14px; border:1px dashed var(--border); border-radius:16px; padding:22px;
+         color:var(--muted); font-size:14px; text-align:center}
+  .grid{display:grid; grid-template-columns:repeat(auto-fill, minmax(320px, 1fr)); gap:14px; margin-top:14px}
+  .tok{background:var(--surface); border:1px solid var(--border); border-radius:16px; padding:16px}
+  .tok .top{display:flex; align-items:baseline; gap:10px; flex-wrap:wrap}
+  .tok .sym{font-weight:800; font-size:17px}
+  .tok .score{margin-left:auto; font-weight:800; color:var(--mint)}
+  .tok .meta{color:var(--muted); font-size:13px; margin-top:6px; line-height:1.6; word-break:break-all}
+  .tok .verdict{display:inline-block; margin-top:10px; font-size:12px; font-weight:700;
+                padding:4px 10px; border-radius:999px; background:var(--surface2); color:var(--mint)}
+  table{width:100%; border-collapse:collapse; margin-top:14px; background:var(--surface);
+        border:1px solid var(--border); border-radius:16px; overflow:hidden}
+  th, td{padding:12px 14px; text-align:left; font-size:14px; border-bottom:1px solid var(--border)}
+  th{color:var(--muted); font-size:12px; text-transform:uppercase; letter-spacing:.7px}
+  tr:last-child td{border-bottom:none}
+  .mono{font-family:ui-monospace, Consolas, monospace; font-size:13px}
+  footer{margin-top:48px; border-top:1px solid var(--border); padding-top:18px;
+         color:var(--muted); font-size:12.5px; line-height:1.6}
+  @media (max-width:640px){ .hero h1{font-size:30px} .live{display:none} }
+</style>
+</head>
+<body>
+<header>
+  <div class="bar">
+    <div class="logo"><div class="mark">🌱</div><div>RANS FARMING<small>Solana Screening Dashboard</small></div></div>
+    <div class="spacer"></div>
+    <div class="live"><span class="dot" id="liveDot"></span><span id="liveText">connecting…</span></div>
+    <button class="btn-connect" id="connectBtn">Connect Wallet</button>
+  </div>
+</header>
+
+<div class="wrap">
+  <div class="hero">
+    <h1>Screening first.<br><span class="grad">The bot filters, you decide.</span></h1>
+    <p>Live output of the Rans Farming Telegram bot: tokens that survive its autoscreen gates,
+       the wallets it tracks, and its paper performance. This page is read-only and non-custodial:
+       it never holds keys and never signs anything. Any trade is signed by you, in your own wallet.</p>
+  </div>
+
+  <div class="wallet-panel" id="walletPanel">
+    <span>👛</span><span class="addr" id="walletAddr"></span>
+    <span class="bal" id="walletBal"></span>
+    <button class="btn-ghost" id="disconnectBtn">Disconnect</button>
+    <span class="note">Connected read-only for display. This page cannot move funds; signing always happens inside your wallet app.</span>
+  </div>
+
+  <div class="cards" id="statCards"></div>
+
+  <section>
+    <h2>Recommendations <span class="pill">BOT PICKS</span></h2>
+    <div class="sub">Tokens that passed every autoscreen gate, latest first. Updated <span id="rekAt">…</span></div>
+    <div id="rekList"></div>
+  </section>
+
+  <section>
+    <h2>Candidates</h2>
+    <div class="sub">Fresh tokens currently being evaluated by the screener.</div>
+    <div id="candList"></div>
+  </section>
+
+  <section>
+    <h2>Tracked Wallets</h2>
+    <div class="sub">Smart-money wallets the bot follows in the trenches.</div>
+    <div id="trenchList"></div>
+  </section>
+
+  <section>
+    <h2>Watched Tokens</h2>
+    <div class="sub">Tokens on the watchlist, with their last seen price.</div>
+    <div id="watchList"></div>
+  </section>
+
+  <footer>
+    Rans Farming is a screening tool, not financial advice. Meme coins can go to zero.
+    Risk per trade should stay at 1–2% of capital, always from a separate burner wallet.
+    Data: the Rans Farming bot snapshot feed. Design: standalone web app, code on GitHub, data bridge on Cloudflare.
+  </footer>
+</div>
+
+<script>
+const DATA_URL = "https://rans-farming-api.rwardana040902.workers.dev/data";
+const RPC_URL = "https://api.mainnet-beta.solana.com";
+const $ = id => document.getElementById(id);
+const short = a => a ? a.slice(0, 4) + "…" + a.slice(-4) : "";
+const solscan = a => "https://solscan.io/account/" + a;
+const tokScan = a => "https://solscan.io/token/" + a;
+const fmtUsd = n => (n === null || n === undefined) ? "—" :
+  (n < 0 ? "-$" : "$") + Math.abs(n).toLocaleString("en-US", {maximumFractionDigits: 2});
+const fmtPct = n => (n === null || n === undefined) ? "—" : (n * 100).toFixed(1) + "%";
+const fmtTime = iso => iso ? new Date(iso).toLocaleString("id-ID",
+  {timeZone: "Asia/Jakarta", day: "numeric", month: "short", hour: "2-digit", minute: "2-digit"}) + " WIB" : "—";
+
+function statCard(k, v, cls) {
+  return `<div class="card"><div class="k">${k}</div><div class="v ${cls || ""}">${v}</div></div>`;
+}
+
+function renderStats(k) {
+  const pnlCls = v => v > 0 ? "pos" : (v < 0 ? "neg" : "");
+  $("statCards").innerHTML =
+    statCard("PnL Today", fmtUsd(k.pnl_today_usd), pnlCls(k.pnl_today_usd)) +
+    statCard("PnL 24h", fmtUsd(k.pnl_24h_usd), pnlCls(k.pnl_24h_usd)) +
+    statCard("Open Positions", `${k.positions_open} / ${k.positions_max}`) +
+    statCard("Win Rate", fmtPct(k.win_rate)) +
+    statCard("Trades", k.trades ?? "—") +
+    statCard("Last Signal", fmtTime(k.last_signal_at));
+}
+
+function tokenCard(t) {
+  const addr = t.address || t.mint || "";
+  const sym = t.symbol || t.name || t.label || short(addr);
+  const score = (t.score !== undefined && t.score !== null) ? `<span class="score">${t.score}/100</span>` : "";
+  const bits = [];
+  if (addr) bits.push(`<a href="${tokScan(addr)}" target="_blank" rel="noopener">${short(addr)}</a>`);
+  if (t.market_cap_usd || t.marketCap) bits.push("MC " + fmtUsd(t.market_cap_usd || t.marketCap));
+  if (t.liquidity_usd) bits.push("Liq " + fmtUsd(t.liquidity_usd));
+  if (t.product_level) bits.push("Product: " + t.product_level);
+  const verdict = t.verdict ? `<span class="verdict">${t.verdict}</span>` : "";
+  return `<div class="tok"><div class="top"><span class="sym">${sym}</span>${score}</div>` +
+         (bits.length ? `<div class="meta">${bits.join(" · ")}</div>` : "") + verdict + `</div>`;
+}
+
+function renderTokens(el, list) {
+  if (!list || !list.length) {
+    el.innerHTML = `<div class="empty">Nothing here right now. The bot screens new tokens every few minutes; survivors will appear here.</div>`;
+    return;
+  }
+  el.innerHTML = `<div class="grid">${list.map(tokenCard).join("")}</div>`;
+}
+
+function renderTrench(list) {
+  if (!list || !list.length) { $("trenchList").innerHTML = `<div class="empty">No tracked wallets in the current snapshot.</div>`; return; }
+  const rows = list.map(w => `<tr>
+    <td>${w.label ? w.label + " " : ""}<a class="mono" href="${solscan(w.address)}" target="_blank" rel="noopener">${short(w.address)}</a></td>
+    <td>${fmtUsd(w.pnl_usd)}</td><td>${fmtPct(w.win_rate)}</td>
+    <td>${w.buys ?? "—"} / ${w.sells ?? "—"}</td></tr>`).join("");
+  $("trenchList").innerHTML = `<table><tr><th>Wallet</th><th>PnL</th><th>Win Rate</th><th>Buys / Sells</th></tr>${rows}</table>`;
+}
+
+function renderWatch(list) {
+  if (!list || !list.length) { $("watchList").innerHTML = `<div class="empty">No watched tokens in the current snapshot.</div>`; return; }
+  const rows = list.map(w => `<tr>
+    <td>${w.label ? w.label + " " : ""}<a class="mono" href="${tokScan(w.address)}" target="_blank" rel="noopener">${short(w.address)}</a></td>
+    <td>${w.last_price ? "$" + Number(w.last_price).toPrecision(3) : "—"}</td></tr>`).join("");
+  $("watchList").innerHTML = `<table><tr><th>Token</th><th>Last Price</th></tr>${rows}</table>`;
+}
+
+async function loadData() {
+  try {
+    const r = await fetch(DATA_URL, {cache: "no-store"});
+    if (!r.ok) throw new Error("HTTP " + r.status);
+    const d = await r.json();
+    renderStats(d.kinerja || {});
+    renderTokens($("rekList"), d.rekomendasi);
+    renderTokens($("candList"), d.candidates);
+    renderTrench(d.trenching);
+    renderWatch(d.watch_tokens);
+    $("rekAt").textContent = fmtTime(d.rekomendasi_at || d.updated_at);
+    const age = (Date.now() - new Date(d.updated_at).getTime()) / 1000;
+    $("liveDot").className = "dot" + (age > 1800 ? " stale" : "");
+    $("liveText").textContent = "Live · updated " + fmtTime(d.updated_at);
+  } catch (e) {
+    $("liveDot").className = "dot stale";
+    $("liveText").textContent = "snapshot unreachable";
+  }
+}
+
+/* ---- Wallet connect (read-only, non-custodial) ---- */
+let provider = null, walletAddr = null;
+function getProvider() {
+  if (window.phantom && window.phantom.solana) return window.phantom.solana;
+  if (window.solana) return window.solana;
+  if (window.solflare) return window.solflare;
+  return null;
+}
+async function refreshBalance() {
+  if (!walletAddr) return;
+  try {
+    const r = await fetch(RPC_URL, {method: "POST", headers: {"Content-Type": "application/json"},
+      body: JSON.stringify({jsonrpc: "2.0", id: 1, method: "getBalance", params: [walletAddr]})});
+    const j = await r.json();
+    $("walletBal").textContent = (j.result.value / 1e9).toFixed(4) + " SOL";
+  } catch (e) { $("walletBal").textContent = ""; }
+}
+async function connectWallet() {
+  provider = getProvider();
+  if (!provider) { window.open("https://phantom.app/", "_blank"); return; }
+  try {
+    const resp = await provider.connect();
+    walletAddr = resp.publicKey.toString();
+    $("connectBtn").style.display = "none";
+    $("walletPanel").className = "wallet-panel on";
+    $("walletAddr").textContent = walletAddr;
+    refreshBalance();
+    if (provider.on) provider.on("disconnect", disconnectWallet);
+  } catch (e) { /* user rejected */ }
+}
+function disconnectWallet() {
+  if (provider && provider.disconnect) provider.disconnect().catch(() => {});
+  walletAddr = null;
+  $("connectBtn").style.display = "";
+  $("walletPanel").className = "wallet-panel";
+}
+$("connectBtn").addEventListener("click", connectWallet);
+$("disconnectBtn").addEventListener("click", disconnectWallet);
+
+loadData();
+setInterval(loadData, 60000);
+</script>
+</body>
+</html>
