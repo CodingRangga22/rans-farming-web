@@ -1113,8 +1113,9 @@ $("disconnectBtn").addEventListener("click", disconnectWallet);
 
 function openScanModal() { $("scanModal").style.display = "block"; }
 function closeScanModal() { $("scanModal").style.display = "none"; }
-$("scanModalX").addEventListener("click", closeScanModal);
-$("scanModal").addEventListener("click", e => { if (e.target === $("scanModal")) closeScanModal(); });
+document.addEventListener("click", e => {
+  if (e.target && (e.target.id === "scanModalX" || e.target.id === "scanModal")) closeScanModal();
+});
 document.addEventListener("keydown", e => { if (e.key === "Escape") closeScanModal(); });
 
 route();
