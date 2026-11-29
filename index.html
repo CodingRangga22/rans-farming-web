@@ -183,8 +183,9 @@
   <nav id="mainNav">
     <a href="#/dashboard" data-view="dashboard"><span class="ic">▦</span>Dashboard</a>
     <a href="#/scanner" data-view="scanner"><span class="ic">◎</span>Scanner</a>
-    <a href="#/tools" data-view="tools"><span class="ic">⚒</span>Tools</a>
+    <a href="#/kalibrasi" data-view="kalibrasi"><span class="ic">⚖</span>Kalibrasi</a>
     <a href="#/wallet" data-view="wallet"><span class="ic">◈</span>Wallet Tools</a>
+    <a href="#/tracking" data-view="tracking"><span class="ic">◉</span>Tracking</a>
     <a href="#/new" data-view="new"><span class="ic">✦</span>New Tokens</a>
     <a href="#/trending" data-view="trending"><span class="ic">▲</span>Trending</a>
     <a href="#/commands" data-view="commands"><span class="ic">☰</span>Bot Commands</a>
@@ -208,9 +209,9 @@
       </div>
       <div class="cards" id="statCards"></div>
       <section>
-        <h2>Recommendations <span class="pill">BOT PICKS</span></h2>
-        <div class="sub">Tokens that passed every autoscreen gate. Updated <span id="rekAt">…</span></div>
-        <div id="rekList"></div>
+        <h2>My Wallet <span class="pill">BALANCE</span></h2>
+        <div class="sub" id="dashWalletSub">The connected wallet's balance and holdings — the only place on this site that shows balances.</div>
+        <div id="dashWalletBody"></div>
       </section>
       <section>
         <h2>Candidates</h2>
@@ -249,22 +250,20 @@
       </div>
     </div>
 
-    <!-- ============ TOOLS ============ -->
-    <div class="view" id="view-tools">
+    <!-- ============ KALIBRASI ============ -->
+    <div class="view" id="view-kalibrasi">
       <div class="hero">
-        <h1>Bot <span class="grad">Tools</span></h1>
-        <p>The bot's toolkit, running on the web. Every tool is executed by the standalone web
-           service using the same code as its Telegram command; nothing here needs Telegram anymore.</p>
+        <h1>Kalibrasi <span class="grad">Verdict vs Reality</span></h1>
+        <p>How the bot's past verdicts actually performed 24 hours later, measured from its own
+           scan records — the same data as /kalibrasi in Telegram. If WATCH tokens fall as often
+           as DO NOT BUY ones, the score is not doing its job; this page keeps it honest.</p>
       </div>
-      <div class="chips" id="toolChips"></div>
       <div class="toolbox">
-        <div class="sub" id="toolHint" style="color:var(--muted); font-size:13px; margin-bottom:12px"></div>
-        <div class="row" id="toolRow">
-          <input type="text" id="toolInput" placeholder="">
-          <button class="btn btn-primary" id="toolRunBtn">Run Tool</button>
+        <div class="row">
+          <button class="btn btn-primary" id="kalBtn">Run Kalibrasi</button>
         </div>
-        <div class="status" id="toolStatus"></div>
-        <div class="result" id="toolResult"></div>
+        <div class="status" id="kalStatus"></div>
+        <div class="result" id="kalResult"></div>
       </div>
     </div>
 
@@ -272,20 +271,40 @@
     <div class="view" id="view-wallet">
       <div class="hero">
         <h1>Wallet <span class="grad">Tools</span></h1>
-        <p>Balance and full origin trace for any Solana wallet, executed server-side by the Rans Farming
-           web service (the same engines as /wallet and /trace in Telegram) and relayed back here.
-           Traces can take up to a minute on busy wallets.</p>
+        <p>Full origin trace for any Solana wallet, executed server-side by the Rans Farming
+           web service (the same engine as /trace in Telegram) and relayed back here.
+           Traces can take up to a minute on busy wallets. Balances live on the Dashboard.</p>
       </div>
       <div class="toolbox">
         <div class="row">
           <input type="text" id="walletInput" placeholder="Wallet address, e.g. J1JzxfggEsVukVxmUuNCitMHVGwBt32vrRAQntrgTKAE">
           <button class="btn" id="useConnectedBtn">Use Connected</button>
-          <button class="btn btn-primary" id="balanceBtn">Check Balance</button>
           <button class="btn btn-primary" id="traceBtn">Trace Wallet</button>
         </div>
         <div class="status" id="walletStatus"></div>
         <div class="result" id="walletResult"></div>
       </div>
+    </div>
+
+    <!-- ============ TRACKING ============ -->
+    <div class="view" id="view-tracking">
+      <div class="hero">
+        <h1>Tracking <span class="grad">Wallets &amp; Tokens</span></h1>
+        <p>Everything the bot is watching right now: tracked smart-money wallets with their
+           performance, and watched tokens with their last seen price. This mirrors /watchlist
+           in Telegram. Adding or removing watches stays in Telegram for now — this page is
+           the live view.</p>
+      </div>
+      <section>
+        <h2>Tracked Wallets</h2>
+        <div class="sub">Smart-money wallets the bot follows in the trenches.</div>
+        <div id="trackWallets"></div>
+      </section>
+      <section>
+        <h2>Watched Tokens</h2>
+        <div class="sub">Tokens on the watchlist, with their last seen price.</div>
+        <div id="trackTokens"></div>
+      </section>
     </div>
 
     <!-- ============ NEW TOKENS ============ -->
@@ -348,7 +367,7 @@ const fmtTime = iso => iso ? new Date(iso).toLocaleString("id-ID",
 const isAddr = a => /^[1-9A-HJ-NP-Za-km-z]{32,44}$/.test(a || "");
 
 /* ---------- Router ---------- */
-const VIEWS = ["dashboard", "scanner", "tools", "wallet", "new", "trending", "commands"];
+const VIEWS = ["dashboard", "scanner", "kalibrasi", "wallet", "tracking", "new", "trending", "commands"];
 let feedLoaded = false;
 function route() {
   let v = (location.hash || "#/dashboard").replace("#/", "");
@@ -357,6 +376,8 @@ function route() {
   document.querySelectorAll("#mainNav a").forEach(a =>
     a.classList.toggle("active", a.dataset.view === v));
   if (v === "new" || v === "trending") loadFeed(v);
+  if (v === "dashboard") loadDashWallet();
+  if (v === "kalibrasi" && !window._kalRan) { window._kalRan = true; runKalibrasi(); }
   window.scrollTo({top: 0});
 }
 window.addEventListener("hashchange", route);
@@ -416,11 +437,10 @@ async function loadData() {
     if (!r.ok) throw new Error("HTTP " + r.status);
     const d = await r.json();
     renderStats(d.kinerja || {});
-    renderTokens($("rekList"), d.rekomendasi);
     renderTokens($("candList"), d.candidates);
     renderTrench(d.trenching);
     renderWatch(d.watch_tokens);
-    $("rekAt").textContent = fmtTime(d.rekomendasi_at || d.updated_at);
+    renderTracking(d);
     const age = (Date.now() - new Date(d.updated_at).getTime()) / 1000;
     $("liveDot").className = "dot" + (age > 1800 ? " stale" : "");
     $("liveText").textContent = "Live · updated " + fmtTime(d.updated_at);
@@ -449,7 +469,7 @@ async function pollJob(id, timeoutSec, statusEl, label) {
         if (j.status === "done") return j.result;
       }
     } catch (e) {}
-    await new Promise(res => setTimeout(res, 3000));
+    await new Promise(res => setTimeout(res, 2000));
   }
   return null;
 }
@@ -662,54 +682,80 @@ function gotoScan(mint) {
   startScan(mint);
 }
 
-/* ---------- Tools page ---------- */
-const TOOLS = [
-  {id: "scan", label: "Full Scan", arg: "sol", ph: "Token address (mint)", hint: "The exact Telegram /scan: 20+ checks, score and verdict.", timeout: 200},
-  {id: "jejak", label: "Jejak Dev", arg: "sol", ph: "Token address (mint)", hint: "Find the developer behind a token and list every token they launched (GMGN).", timeout: 120},
-  {id: "saldo", label: "Saldo + Scan", arg: "sol", ph: "Wallet address", hint: "Wallet balance, then a full bot scan of its 5 biggest holdings. Can take a minute or two.", timeout: 280},
-  {id: "evm", label: "EVM Balance", arg: "evm", ph: "0x address", hint: "Balances across 5 EVM chains.", timeout: 120},
-  {id: "tanya", label: "Tanya AI", arg: "text", ph: "Ask about any token or concept…", hint: "The bot's Groq AI layer. AI explains; it never gives verdicts.", timeout: 120},
-  {id: "gigax", label: "GigaX", arg: "none", hint: "GigaX index snapshot for Solana tokens.", timeout: 120},
-  {id: "kalibrasi", label: "Kalibrasi", arg: "none", hint: "Calibration: how the scanner's past verdicts actually performed after 24h.", timeout: 60},
-  {id: "rekomendasi", label: "Rekomendasi", arg: "none", hint: "Run the strict screen on demand, strongest product evidence first. Takes a while.", timeout: 280},
-  {id: "paper", label: "Paper Book", arg: "none", hint: "Paper-trading book: simulated positions from bot signals.", timeout: 60},
-  {id: "feed", label: "Feed", arg: "none", hint: "Latest activity from the wallets the bot watches.", timeout: 120},
-  {id: "antrean", label: "Antrean", arg: "none", hint: "Read-only view of prepared queue items. Signing always happens in Phantom, never here.", timeout: 60},
-];
-let activeTool = TOOLS[0];
-function selectTool(t) {
-  activeTool = t;
-  document.querySelectorAll("#toolChips .chip").forEach(c =>
-    c.classList.toggle("active", c.dataset.tool === t.id));
-  $("toolHint").textContent = t.hint;
-  $("toolInput").style.display = t.arg === "none" ? "none" : "";
-  $("toolInput").placeholder = t.ph || "";
-  $("toolStatus").textContent = "";
-  $("toolResult").innerHTML = "";
-}
-$("toolChips").innerHTML = TOOLS.map(t =>
-  `<button class="chip" data-tool="${t.id}">${t.label}</button>`).join("");
-document.querySelectorAll("#toolChips .chip").forEach(c =>
-  c.addEventListener("click", () => selectTool(TOOLS.find(t => t.id === c.dataset.tool))));
-async function runActiveTool() {
-  const st = $("toolStatus"), out = $("toolResult");
-  const arg = activeTool.arg === "none" ? "" : $("toolInput").value.trim();
-  if (activeTool.arg === "sol" && !isAddr(arg)) { st.textContent = "That does not look like a valid Solana address."; return; }
-  if (activeTool.arg === "evm" && !/^0x[0-9a-fA-F]{40}$/.test(arg)) { st.textContent = "That does not look like a valid EVM address (0x + 40 hex chars)."; return; }
-  if (activeTool.arg === "text" && arg.length < 3) { st.textContent = "Type your question first."; return; }
-  out.innerHTML = "";
-  st.textContent = `Filing ${activeTool.label} with the web service…`;
+/* ---------- Kalibrasi page ---------- */
+async function runKalibrasi() {
+  const st = $("kalStatus"), out = $("kalResult");
+  if (!st || !out) return;
+  st.textContent = "Running kalibrasi on the server…";
   try {
-    const res = await runJob(activeTool.id, arg, activeTool.timeout, st, activeTool.label);
-    st.textContent = res ? "" : "The tool did not finish in time. Try again in a moment.";
+    const res = await runJob("kalibrasi", "", 60, st, "Kalibrasi");
+    st.textContent = res ? "" : "Kalibrasi did not finish in time. Try again.";
     out.innerHTML = res ? renderJobResult(res) : "";
   } catch (e) {
     st.textContent = "Could not reach the job bridge: " + e.message;
   }
 }
-$("toolRunBtn").addEventListener("click", runActiveTool);
-$("toolInput").addEventListener("keydown", e => { if (e.key === "Enter") runActiveTool(); });
-selectTool(TOOLS[0]);
+$("kalBtn").addEventListener("click", runKalibrasi);
+
+/* ---------- Tracking page (snapshot watchlists, view-only) ---------- */
+function renderTracking(d) {
+  const tw = $("trackWallets"), tt = $("trackTokens");
+  if (!tw || !tt) return;
+  const wl = d.trenching || [];
+  tw.innerHTML = wl.length ? `<table><thead><tr><th>Wallet</th><th>PnL</th><th>Win Rate</th><th>Buys / Sells</th><th></th></tr></thead><tbody>${
+    wl.map(w => `<tr><td>${w.label ? esc(w.label) + " " : ""}<a class="mono" href="${solscanA(w.address)}" target="_blank" rel="noopener">${short(w.address)}</a></td><td>${fmtUsd(w.pnl_usd)}</td><td>${fmtPctFrac(w.win_rate)}</td><td>${w.buys ?? "—"} / ${w.sells ?? "—"}</td><td><a href="#/wallet" data-trace="${esc(w.address)}">Trace</a></td></tr>`).join("")}</tbody></table>`
+    : `<div class="empty">No tracked wallets in the current snapshot.</div>`;
+  const tl = d.watch_tokens || [];
+  tt.innerHTML = tl.length ? `<table><thead><tr><th>Token</th><th>Last Price</th><th></th></tr></thead><tbody>${
+    tl.map(w => `<tr><td>${w.label ? esc(w.label) + " " : ""}<a class="mono" href="${solscanT(w.address)}" target="_blank" rel="noopener">${short(w.address)}</a></td><td>${w.last_price ? "$" + Number(w.last_price).toPrecision(3) : "—"}</td><td><a href="#/scanner" data-scan="${esc(w.address)}">Full scan</a> · <a href="#" data-copy="${esc(w.address)}">Copy CA</a></td></tr>`).join("")}</tbody></table>`
+    : `<div class="empty">No watched tokens in the current snapshot.</div>`;
+  tw.querySelectorAll("[data-trace]").forEach(a => a.addEventListener("click", e => {
+    e.preventDefault();
+    location.hash = "#/wallet";
+    $("walletInput").value = a.dataset.trace;
+    walletAction("trace");
+  }));
+  tt.querySelectorAll("[data-scan]").forEach(a => a.addEventListener("click", e => {
+    e.preventDefault(); gotoScan(a.dataset.scan);
+  }));
+  tt.querySelectorAll("[data-copy]").forEach(a => a.addEventListener("click", async e => {
+    e.preventDefault();
+    try { await navigator.clipboard.writeText(a.dataset.copy); } catch (err) {}
+    const old = a.textContent; a.textContent = "Copied ✓";
+    setTimeout(() => { a.textContent = old; }, 1200);
+  }));
+}
+
+/* ---------- Dashboard My Wallet (satu-satunya tampilan saldo di web) ---------- */
+let dashWalletLoadedFor = null;
+async function loadDashWallet(force) {
+  const body = $("dashWalletBody"), sub = $("dashWalletSub");
+  if (!body || !sub) return;
+  if (!walletAddr) {
+    dashWalletLoadedFor = null;
+    sub.textContent = "Connect your wallet to see its balance and holdings here — the only place on this site that shows balances.";
+    body.innerHTML = `<button class="btn btn-primary" id="dashConnectBtn" type="button">Connect Wallet</button>`;
+    $("dashConnectBtn").addEventListener("click", connectWallet);
+    return;
+  }
+  if (!force && dashWalletLoadedFor === walletAddr) return;
+  dashWalletLoadedFor = walletAddr;
+  sub.innerHTML = `Fresh balance for <span class="mono">${esc(walletAddr)}</span> · <a href="#" id="dashWalletRefresh">Refresh</a>`;
+  $("dashWalletRefresh").addEventListener("click", e => { e.preventDefault(); loadDashWallet(true); });
+  body.innerHTML = `<div class="status">Asking the web service for a fresh balance…</div>`;
+  try {
+    await fetch(API + "/balance", {method: "POST", headers: {"Content-Type": "application/json"}, body: JSON.stringify({address: walletAddr})});
+  } catch (e) {
+    body.innerHTML = `<div class="risk warn">Could not reach the data bridge.</div>`;
+    return;
+  }
+  const res = await pollResult("/balance/" + walletAddr, 60000);
+  if (!res) {
+    body.innerHTML = `<div class="risk warn">The web service did not answer in time. Hit Refresh to try again.</div>`;
+    return;
+  }
+  body.innerHTML = renderBalance(res);
+}
 
 /* ---------- Wallet tools (bot relays) ---------- */
 async function pollResult(path, timeoutMs) {
@@ -719,7 +765,7 @@ async function pollResult(path, timeoutMs) {
       const r = await fetch(API + path, {cache: "no-store"});
       if (r.ok) return await r.json();
     } catch (e) {}
-    await new Promise(res => setTimeout(res, 3000));
+    await new Promise(res => setTimeout(res, 2000));
   }
   return null;
 }
@@ -777,7 +823,6 @@ async function walletAction(kind) {
   st.textContent = "";
   out.innerHTML = kind === "balance" ? renderBalance(res) : renderTrace(res.report || res);
 }
-$("balanceBtn").addEventListener("click", () => walletAction("balance"));
 $("traceBtn").addEventListener("click", () => walletAction("trace"));
 $("useConnectedBtn").addEventListener("click", () => {
   if (walletAddr) $("walletInput").value = walletAddr;
@@ -841,19 +886,19 @@ const COMMANDS = [
   ["/scan", "Full token scan: 20+ checks, score and verdict (highest is WATCH, never a buy call).", true],
   ["/wallet", "Any wallet's SOL and token balances with USD values.", true],
   ["/trace", "Wallet origin trace: first funder, outflows, descendant and sibling wallets.", true],
-  ["/gigax", "GigaX index snapshot for Solana tokens.", true],
+  ["/gigax", "GigaX index snapshot for Solana tokens.", false],
   ["/trending", "Most boosted tokens on DexScreener right now.", true],
   ["/new · /newtoken", "The raw latest-token feed. Unfiltered: screening is up to you.", true],
-  ["/rekomendasi", "Tokens that survived autoscreen, strongest product evidence first.", true],
-  ["/saldo", "Your holdings, each one auto-screened with the full scanner.", true],
-  ["/feed", "Live activity feed from watched wallets and tokens.", true],
-  ["/paper", "Paper-trading book: simulated positions from bot signals.", true],
-  ["/antrean", "The read-only execution queue view (quotes only).", true],
+  ["/rekomendasi", "Tokens that survived autoscreen, strongest product evidence first.", false],
+  ["/saldo", "Your holdings, each one auto-screened with the full scanner.", false],
+  ["/feed", "Live activity feed from watched wallets and tokens.", false],
+  ["/paper", "Paper-trading book: simulated positions from bot signals.", false],
+  ["/antrean", "The read-only execution queue view (quotes only).", false],
   ["/kalibrasi", "Calibration: how past verdicts actually performed after 24h.", true],
   ["/momentum", "Momentum screener: hot tokens that still pass the safety bar.", false],
-  ["/jejak", "Every token a developer has launched, from GMGN records.", true],
-  ["/evm", "EVM wallet balances across 5 chains.", true],
-  ["/tanya", "Ask the bot's AI layer about any token or concept.", true],
+  ["/jejak", "Every token a developer has launched, from GMGN records.", false],
+  ["/evm", "EVM wallet balances across 5 chains.", false],
+  ["/tanya", "Ask the bot's AI layer about any token or concept.", false],
   ["/watch_token", "Watch a token and get alerted on big moves.", false],
   ["/watch_wallet", "Watch a wallet and get alerted on its trades.", false],
   ["/watchlist", "Everything you are currently watching.", false],
@@ -1098,6 +1143,7 @@ async function connectWallet() {
     $("walletAddr").textContent = walletAddr;
     refreshHeaderBalance();
     tradeWalletChanged();
+    loadDashWallet();
     if (provider.on) provider.on("disconnect", disconnectWallet);
   } catch (e) {}
 }
@@ -1105,6 +1151,7 @@ function disconnectWallet() {
   if (provider && provider.disconnect) provider.disconnect().catch(() => {});
   walletAddr = null;
   tradeWalletChanged();
+  loadDashWallet();
   $("connectBtn").style.display = "";
   $("walletPanel").className = "wallet-panel";
 }
