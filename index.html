@@ -4,7 +4,7 @@
 <meta charset="UTF-8">
 <meta name="viewport" content="width=device-width, initial-scale=1.0">
 <title>Rans Farming — Solana Screening Dashboard</title>
-<meta name="description" content="Web app of the Rans Farming Telegram bot: dashboard, quick scanner, wallet balance and trace relays, new tokens, trending, and the full bot command directory. Non-custodial, screening only.">
+<meta name="description" content="Web app of the Rans Farming bot: dashboard, the full Telegram-grade token scanner, wallet tools, and the bot's whole toolkit running on the web. Non-custodial, screening only.">
 <link rel="preconnect" href="https://fonts.googleapis.com">
 <link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700&family=Space+Grotesk:wght@500;600;700&display=swap" rel="stylesheet">
 <style>
@@ -92,6 +92,7 @@
   .badge{display:inline-block; font-size:11.5px; font-weight:700; padding:3px 9px; border-radius:999px;
          background:var(--surface3); color:var(--mint)}
   .badge.red{color:var(--red)} .badge.amber{color:var(--amber)}
+  .badge.web{color:#052e1f; background:var(--green)} .badge.tg{color:var(--muted); background:var(--surface3)}
   table{width:100%; border-collapse:collapse; margin-top:14px; background:var(--surface);
         border:1px solid var(--border); border-radius:var(--radius); overflow:hidden}
   th, td{padding:12px 14px; text-align:left; font-size:14px; border-bottom:1px solid var(--border); vertical-align:top}
@@ -106,13 +107,22 @@
   .row input[type=text]:focus{outline:none; border-color:var(--mint)}
   .status{color:var(--muted); font-size:13.5px; margin-top:12px; min-height:18px}
   .result{margin-top:14px}
+  .chips{display:flex; gap:8px; flex-wrap:wrap; margin-top:16px}
+  .chip{background:var(--surface2); border:1px solid var(--border2); color:var(--text);
+        padding:9px 15px; border-radius:999px; font-weight:600; font-size:13.5px}
+  .chip:hover{border-color:var(--mint)}
+  .chip.active{background:linear-gradient(135deg, var(--green), var(--mint)); color:#052e1f; border-color:transparent}
   .kv{display:grid; grid-template-columns:repeat(auto-fit, minmax(170px, 1fr)); gap:11px}
   .kv .cell{background:var(--surface2); border:1px solid var(--border); border-radius:12px; padding:12px 14px}
   .kv .cell .k{color:var(--muted); font-size:11px; text-transform:uppercase; letter-spacing:.7px}
   .kv .cell .v{font-weight:700; margin-top:4px; font-size:15.5px}
   .risks{margin-top:12px; display:flex; flex-direction:column; gap:7px}
-  .risk{font-size:13.5px; padding:9px 12px; border-radius:10px; background:var(--surface2); border:1px solid var(--border)}
+  .risk{font-size:13.5px; padding:9px 12px; border-radius:10px; background:var(--surface2); border:1px solid var(--border); line-height:1.55}
   .risk.danger{border-color:#5b2b2b; color:#fecaca} .risk.warn{border-color:#5b4a1e; color:#fde68a}
+  .checks{margin-top:12px; display:flex; flex-direction:column; gap:6px}
+  .check{display:flex; gap:10px; font-size:13.5px; padding:9px 12px; border-radius:10px;
+         background:var(--surface2); border:1px solid var(--border); line-height:1.5}
+  .check .icn{flex:none} .check .nm{font-weight:600} .check .dt{color:var(--muted)}
   details{margin-top:12px} summary{cursor:pointer; color:var(--muted); font-size:13px}
   pre{background:var(--bg); border:1px solid var(--border); border-radius:12px; padding:13px;
       overflow:auto; font-size:12px; max-height:340px; margin-top:9px}
@@ -120,6 +130,7 @@
   .cmd{background:var(--surface); border:1px solid var(--border); border-radius:14px; padding:14px 15px}
   .cmd .c{font-family:ui-monospace, Consolas, monospace; color:var(--mint); font-weight:700; font-size:14.5px}
   .cmd .d{color:var(--muted); font-size:13px; margin-top:5px; line-height:1.5}
+  .cmd .b{margin-top:9px}
   footer{max-width:1240px; margin:0 auto; padding:0 20px 34px; color:var(--muted); font-size:12.5px; line-height:1.6}
   @media (max-width:860px){
     .layout{flex-direction:column; gap:0}
@@ -144,6 +155,7 @@
   <nav id="mainNav">
     <a href="#/dashboard" data-view="dashboard"><span class="ic">▦</span>Dashboard</a>
     <a href="#/scanner" data-view="scanner"><span class="ic">◎</span>Scanner</a>
+    <a href="#/tools" data-view="tools"><span class="ic">⚒</span>Tools</a>
     <a href="#/wallet" data-view="wallet"><span class="ic">◈</span>Wallet Tools</a>
     <a href="#/new" data-view="new"><span class="ic">✦</span>New Tokens</a>
     <a href="#/trending" data-view="trending"><span class="ic">▲</span>Trending</a>
@@ -157,7 +169,7 @@
     <div class="view" id="view-dashboard">
       <div class="hero">
         <h1>Screening first.<br><span class="grad">The bot filters, you decide.</span></h1>
-        <p>Live output of the Rans Farming Telegram bot: tokens that survive its autoscreen gates,
+        <p>Live output of the Rans Farming bot: tokens that survive its autoscreen gates,
            the wallets it tracks, and its paper performance, now on the open web.</p>
       </div>
       <div class="wallet-panel" id="walletPanel">
@@ -192,19 +204,39 @@
     <!-- ============ SCANNER ============ -->
     <div class="view" id="view-scanner">
       <div class="hero">
-        <h1>Quick <span class="grad">Scanner</span></h1>
-        <p>Paste any Solana token address for an instant web quick-scan: market data and socials from
-           DexScreener, authority and risk flags from RugCheck. The bot's full 20+ check scan
-           (bundle, insider, dev history, exit math, calibration) runs in the
-           <a href="https://t.me/ranswebthree_bot" target="_blank" rel="noopener">Telegram bot</a> via /scan.</p>
+        <h1>Full <span class="grad">Scanner</span></h1>
+        <p>This is the bot's real scanner, the exact same engine as Telegram /scan: 20+ checks
+           (bundle, insider, dev record, exit math, product evidence, socials), one score, one verdict.
+           It runs server-side on the bot's own machine and can take 10–30 seconds.
+           A quick DexScreener/RugCheck preview appears instantly while it works.</p>
       </div>
       <div class="toolbox">
         <div class="row">
           <input type="text" id="scanInput" placeholder="Token address (mint), e.g. Cogito6Ss5vhwAqjkrB5jVRr3GXwtmseJqZm9CyUy4di">
-          <button class="btn btn-primary" id="scanBtn">Scan Token</button>
+          <button class="btn btn-primary" id="scanBtn">Run Full Scan</button>
         </div>
         <div class="status" id="scanStatus"></div>
         <div class="result" id="scanResult"></div>
+        <div class="result" id="quickResult"></div>
+      </div>
+    </div>
+
+    <!-- ============ TOOLS ============ -->
+    <div class="view" id="view-tools">
+      <div class="hero">
+        <h1>Bot <span class="grad">Tools</span></h1>
+        <p>The bot's toolkit, running on the web. Every tool is executed by the standalone web
+           service using the same code as its Telegram command; nothing here needs Telegram anymore.</p>
+      </div>
+      <div class="chips" id="toolChips"></div>
+      <div class="toolbox">
+        <div class="sub" id="toolHint" style="color:var(--muted); font-size:13px; margin-bottom:12px"></div>
+        <div class="row" id="toolRow">
+          <input type="text" id="toolInput" placeholder="">
+          <button class="btn btn-primary" id="toolRunBtn">Run Tool</button>
+        </div>
+        <div class="status" id="toolStatus"></div>
+        <div class="result" id="toolResult"></div>
       </div>
     </div>
 
@@ -213,7 +245,7 @@
       <div class="hero">
         <h1>Wallet <span class="grad">Tools</span></h1>
         <p>Balance and full origin trace for any Solana wallet, executed server-side by the Rans Farming
-           bot (the same engines as /wallet and /trace in Telegram) and relayed back here.
+           web service (the same engines as /wallet and /trace in Telegram) and relayed back here.
            Traces can take up to a minute on busy wallets.</p>
       </div>
       <div class="toolbox">
@@ -233,7 +265,7 @@
       <div class="hero">
         <h1>New <span class="grad">Tokens</span></h1>
         <p>The latest token profiles on DexScreener, the same raw feed as the bot's /newtoken.
-           Raw means unfiltered: always run a token through the Scanner or the bot's /scan before judging it.</p>
+           Raw means unfiltered: always run a token through the Scanner before judging it.</p>
       </div>
       <div class="status" id="newStatus">Loading…</div>
       <div class="grid" id="newList" style="margin-top:14px"></div>
@@ -254,8 +286,8 @@
     <div class="view" id="view-commands">
       <div class="hero">
         <h1>Bot <span class="grad">Commands</span></h1>
-        <p>Everything the Rans Farming bot has learned since day one. The web app covers the dashboard,
-           quick scans, and wallet relays; the full toolkit lives in Telegram.</p>
+        <p>Everything the Rans Farming bot has learned since day one. Most of it now runs on the web too;
+           the badges show where each command lives.</p>
       </div>
       <div style="margin-top:18px">
         <a class="btn btn-primary" href="https://t.me/ranswebthree_bot" target="_blank" rel="noopener" style="display:inline-block">Open @ranswebthree_bot</a>
@@ -287,7 +319,7 @@ const fmtTime = iso => iso ? new Date(iso).toLocaleString("id-ID",
 const isAddr = a => /^[1-9A-HJ-NP-Za-km-z]{32,44}$/.test(a || "");
 
 /* ---------- Router ---------- */
-const VIEWS = ["dashboard", "scanner", "wallet", "new", "trending", "commands"];
+const VIEWS = ["dashboard", "scanner", "tools", "wallet", "new", "trending", "commands"];
 let feedLoaded = false;
 function route() {
   let v = (location.hash || "#/dashboard").replace("#/", "");
@@ -369,7 +401,135 @@ async function loadData() {
   }
 }
 
-/* ---------- Scanner (DexScreener + RugCheck, client-side) ---------- */
+/* ---------- Job relay (web Tools + full scan) ---------- */
+async function fileJob(tool, arg) {
+  const r = await fetch(API + "/job", {method: "POST", headers: {"Content-Type": "application/json"},
+    body: JSON.stringify({tool, arg: arg || ""})});
+  const j = await r.json();
+  if (!r.ok || !j.id) throw new Error(j.error || ("HTTP " + r.status));
+  return j.id;
+}
+async function pollJob(id, timeoutSec, statusEl, label) {
+  const t0 = Date.now();
+  while ((Date.now() - t0) / 1000 < timeoutSec) {
+    if (statusEl) statusEl.textContent = `${label} — running on the server… ${Math.round((Date.now() - t0) / 1000)}s`;
+    try {
+      const r = await fetch(API + "/job/" + id, {cache: "no-store"});
+      if (r.ok) {
+        const j = await r.json();
+        if (j.status === "done") return j.result;
+      }
+    } catch (e) {}
+    await new Promise(res => setTimeout(res, 3000));
+  }
+  return null;
+}
+async function runJob(tool, arg, timeoutSec, statusEl, label) {
+  const id = await fileJob(tool, arg);
+  return pollJob(id, timeoutSec, statusEl, label);
+}
+
+/* Generic safe renderer for structured tool results */
+function renderData(v, depth) {
+  depth = depth || 0;
+  if (v === null || v === undefined) return "—";
+  if (typeof v !== "object") return esc(String(v));
+  if (depth > 2) return esc(JSON.stringify(v).slice(0, 300));
+  if (Array.isArray(v)) {
+    if (!v.length) return `<span style="color:var(--muted)">(empty)</span>`;
+    return v.slice(0, 15).map(x => `<div class="risk">${renderData(x, depth + 1)}</div>`).join("");
+  }
+  const entries = Object.entries(v).filter(([, val]) => val !== null && val !== undefined && val !== "");
+  if (!entries.length) return `<span style="color:var(--muted)">(no data)</span>`;
+  return entries.slice(0, 30).map(([k, val]) => {
+    if (val && typeof val === "object") {
+      return `<div style="margin-top:7px"><b>${esc(k)}</b><div style="margin-left:12px; margin-top:4px">${renderData(val, depth + 1)}</div></div>`;
+    }
+    return `<div><span style="color:var(--muted)">${esc(k)}:</span> ${esc(String(val))}</div>`;
+  }).join("");
+}
+
+function renderScanReport(rep) {
+  if (!rep) return `<div class="risk warn">⚠️ The scanner returned no report for this address.</div>`;
+  const sc = rep.scoring || {};
+  const pair = rep.pair || {};
+  const base = pair.baseToken || {};
+  const icon = pair.info && pair.info.imageUrl ? `<img class="icon" src="${esc(pair.info.imageUrl)}" alt="">` : "";
+  const statusIcon = s => ({PASS: "✅", WARN: "⚠️", FAIL: "❌", UNKNOWN: "❔"})[s] || "•";
+  const checks = (sc.checks || []).map(c =>
+    `<div class="check"><span class="icn">${statusIcon(c.status)}</span><span><span class="nm">${esc(c.name)}</span>
+     <span class="dt">${esc(c.detail || "")}</span></span></div>`).join("");
+  const flags = (sc.red_flags || []).map(f => `<div class="risk danger">⛔ ${esc(f)}</div>`).join("");
+  const cells = [
+    ["Score", sc.score !== undefined ? sc.score + " / 100" : "—"],
+    ["Verdict", sc.verdict || "—"],
+    ["Price", pair.priceUsd ? "$" + pair.priceUsd : "—"],
+    ["Market Cap", fmtUsd(pair.marketCap || pair.fdv)],
+    ["Liquidity (total)", fmtUsd(rep.liquidity_total_usd ?? ((pair.liquidity || {}).usd))],
+    ["Age", rep.age_hours !== undefined && rep.age_hours !== null ? Number(rep.age_hours).toFixed(1) + " hours" : "—"],
+    ["Product Evidence", sc.product_level || "—"],
+    ["Unknown Checks", sc.unknown_count ?? "—"],
+  ];
+  return `<div class="tok">
+    <div class="top">${icon}<span class="sym">${esc(base.name || "")} ${base.symbol ? "($" + esc(base.symbol) + ")" : ""}</span>
+    <span class="score">${sc.score ?? "—"}/100</span></div>
+    <div class="meta"><a class="mono" href="${solscanT(rep.mint || "")}" target="_blank" rel="noopener">${esc(rep.mint || "")}</a></div>
+    <div class="kv" style="margin-top:13px">${cells.map(c => `<div class="cell"><div class="k">${c[0]}</div><div class="v">${esc(String(c[1]))}</div></div>`).join("")}</div>
+    ${flags ? `<div class="risks">${flags}</div>` : ""}
+    <div class="checks">${checks}</div>
+    <div class="meta" style="margin-top:12px">Full bot scan, identical to Telegram /scan ·
+      <a href="https://dexscreener.com/solana/${esc(rep.mint || "")}" target="_blank" rel="noopener">DexScreener</a> ·
+      <a href="https://rugcheck.xyz/tokens/${esc(rep.mint || "")}" target="_blank" rel="noopener">RugCheck</a></div>
+  </div>`;
+}
+
+function renderJobResult(res) {
+  if (!res) return `<div class="risk warn">⚠️ No result came back in time. The server may be busy; try again.</div>`;
+  if (res.kind === "error") return `<div class="risk warn">⚠️ ${esc(res.message || "Tool failed.")}</div>`;
+  if (res.kind === "scan") return renderScanReport(res.report);
+  if (res.kind === "tanya") return `<div class="tok"><div style="line-height:1.65; white-space:pre-wrap">${esc(res.answer || "")}</div></div>`;
+  if (res.kind === "kalibrasi") {
+    const s = res.stats || {};
+    const bands = s.bands || {};
+    const bandRows = Object.entries(bands).map(([k, v]) =>
+      `<div class="risk"><b>${esc(k)}</b> — ${renderData(v, 2)}</div>`).join("");
+    return `<div class="kv">
+      <div class="cell"><div class="k">Total Scans</div><div class="v">${s.total ?? "—"}</div></div>
+      <div class="cell"><div class="k">Measured</div><div class="v">${(s.total ?? 0) - (s.pending ?? 0) - (s.nodata ?? 0)}</div></div>
+      <div class="cell"><div class="k">Pending</div><div class="v">${s.pending ?? "—"}</div></div>
+      <div class="cell"><div class="k">No Data</div><div class="v">${s.nodata ?? "—"}</div></div></div>
+      ${bandRows ? `<div class="risks">${bandRows}</div>` : ""}`;
+  }
+  if (res.kind === "saldo") {
+    const scans = (res.scans || []).map(s2 => `<tr><td>${esc(s2.symbol || short(s2.mint))}</td>
+      <td>${fmtUsd(s2.value_usd)}</td><td>${s2.score ?? "—"}/100</td><td>${esc(s2.verdict || "—")}</td>
+      <td>${esc(s2.product_level || "—")}</td></tr>`).join("");
+    return renderBalance(res.balance) +
+      (scans ? `<h3 style="margin:16px 0 4px; font-size:15px">Full scans of top holdings</h3>
+      <table><thead><tr><th>Token</th><th>Value</th><th>Score</th><th>Verdict</th><th>Product</th></tr></thead><tbody>${scans}</tbody></table>` : "");
+  }
+  if (res.kind === "rekomendasi") {
+    const head = `<div class="meta" style="color:var(--muted); font-size:13px">Scanned ${res.scanned ?? "—"} sources · ${res.candidates ?? "—"} candidates · ${res.near_count ?? 0} near misses</div>`;
+    return head + ((res.items || []).length
+      ? `<div class="grid">${res.items.map(tokenCard).join("")}</div>`
+      : `<div class="empty">No token passed the strict screen in this run.</div>`);
+  }
+  if (res.kind === "jejak") {
+    const toks = ((res.data || {}).tokens || []);
+    return `<div class="meta" style="color:var(--muted); font-size:13px">Developer:
+      <a class="mono" href="${solscanA(res.dev || "")}" target="_blank" rel="noopener">${esc(res.dev || "")}</a>
+      · ${toks.length} launched tokens</div><div class="risks">${renderData(toks, 1)}</div>`;
+  }
+  if (res.kind === "antrean") {
+    return (res.items || []).length
+      ? `<div class="risks">${renderData(res.items, 0)}</div>`
+      : `<div class="empty">The queue is empty. Prepared items appear here read-only; signing always happens in Phantom.</div>`;
+  }
+  // gigax, evm, paper, feed and anything else: generic structured view
+  return `<div class="tok">${renderData(res.data !== undefined ? res.data : (res.events !== undefined ? res.events : res), 0)}</div>`;
+}
+
+/* ---------- Scanner page: full scan + instant preview ---------- */
 function productEvidence(info) {
   const sites = (info && info.websites) || [];
   const labels = sites.map(w => (w.label || "").toLowerCase());
@@ -378,11 +538,8 @@ function productEvidence(info) {
   if (!info) return {level: "Unknown", socials: [], sites: []};
   return {level: strong ? "Strong (docs/code linked)" : (sites.length ? "Medium (website only)" : "None"), socials, sites};
 }
-async function runScan(mint) {
-  const st = $("scanStatus"), out = $("scanResult");
-  mint = (mint || "").trim();
-  if (!isAddr(mint)) { st.textContent = "That does not look like a valid Solana address."; out.innerHTML = ""; return; }
-  st.textContent = "Scanning…"; out.innerHTML = "";
+async function quickPreview(mint) {
+  const out = $("quickResult");
   let pair = null, rug = null;
   try {
     const r = await fetch("https://api.dexscreener.com/latest/dex/tokens/" + mint);
@@ -395,55 +552,95 @@ async function runScan(mint) {
     const r = await fetch("https://api.rugcheck.xyz/v1/tokens/" + mint + "/report/summary");
     if (r.ok) rug = await r.json();
   } catch (e) {}
-  if (!pair && !rug) { st.textContent = "No data found for this address on DexScreener or RugCheck."; return; }
-  st.textContent = "";
-  const info = pair ? pair.info : null;
-  const ev = productEvidence(info);
-  const name = pair ? (pair.baseToken.name || "") : "";
-  const sym = pair ? (pair.baseToken.symbol || "") : "";
-  const icon = info && info.imageUrl ? `<img class="icon" src="${esc(info.imageUrl)}" alt="">` : "";
-  const age = pair && pair.pairCreatedAt ? Math.floor((Date.now() - pair.pairCreatedAt) / 86400000) + "d" : "—";
+  if (!pair && !rug) { out.innerHTML = ""; return; }
+  const ev = productEvidence(pair ? pair.info : null);
   const cells = [];
   if (pair) {
     cells.push(["Price", pair.priceUsd ? "$" + pair.priceUsd : "—"]);
     cells.push(["Market Cap", fmtUsd(pair.marketCap)]);
     cells.push(["Liquidity", fmtUsd((pair.liquidity || {}).usd)]);
     cells.push(["24h Change", pair.priceChange && pair.priceChange.h24 !== undefined ? pair.priceChange.h24 + "%" : "—"]);
-    cells.push(["24h Volume", fmtUsd((pair.volume || {}).h24)]);
-    cells.push(["Pair Age", age]);
   }
   if (rug) {
-    const sc = rug.score_normalised !== undefined ? rug.score_normalised : rug.score;
-    cells.push(["RugCheck Score", sc !== undefined ? sc + " / 100 (lower is safer)" : "—"]);
     const tok = rug.token || {};
     cells.push(["Mint Authority", tok.mintAuthority ? "STILL ACTIVE ⚠️" : "Revoked ✅"]);
     cells.push(["Freeze Authority", tok.freezeAuthority ? "STILL ACTIVE ⚠️" : "Revoked ✅"]);
   }
-  cells.push(["Product Evidence", ev.level]);
-  const risks = (rug && rug.risks) || [];
-  const riskHtml = risks.length ? `<div class="risks">${risks.slice(0, 6).map(r =>
-    `<div class="risk ${r.level === "danger" ? "danger" : "warn"}">${r.level === "danger" ? "⛔" : "⚠️"} ${esc(r.name)}${r.description ? " — " + esc(r.description) : ""}</div>`).join("")}</div>` : "";
-  const socHtml = ev.socials.length || ev.sites.length ?
-    `<div class="meta" style="margin-top:10px">Links: ${[...ev.sites.map(w => `<a href="${esc(w.url)}" target="_blank" rel="noopener">${esc(w.label || "Website")}</a>`),
-      ...ev.socials.map(s => `<a href="${esc(s.url)}" target="_blank" rel="noopener">${esc(s.type)}</a>`)].join(" · ")}</div>` : "";
-  out.innerHTML = `<div class="tok">
-    <div class="top">${icon}<span class="sym">${esc(name)} ${sym ? "($" + esc(sym) + ")" : ""}</span></div>
-    <div class="meta"><a class="mono" href="${solscanT(mint)}" target="_blank" rel="noopener">${mint}</a></div>
-    <div class="kv" style="margin-top:13px">${cells.map(c => `<div class="cell"><div class="k">${c[0]}</div><div class="v">${c[1]}</div></div>`).join("")}</div>
-    ${riskHtml}${socHtml}
-    <div class="meta" style="margin-top:12px">
-      <a href="https://dexscreener.com/solana/${mint}" target="_blank" rel="noopener">DexScreener</a> ·
-      <a href="https://rugcheck.xyz/tokens/${mint}" target="_blank" rel="noopener">RugCheck</a> ·
-      Full scan (bundle, insider, dev history, exit math): <a href="https://t.me/ranswebthree_bot" target="_blank" rel="noopener">/scan in the bot</a>
-    </div></div>`;
+  cells.push(["Product Evidence (quick)", ev.level]);
+  out.innerHTML = `<div class="meta" style="color:var(--muted); font-size:12.5px; margin-top:16px">Instant preview (DexScreener/RugCheck) while the full bot scan runs:</div>
+    <div class="kv" style="margin-top:8px">${cells.map(c => `<div class="cell"><div class="k">${c[0]}</div><div class="v">${esc(String(c[1]))}</div></div>`).join("")}</div>`;
 }
-$("scanBtn").addEventListener("click", () => runScan($("scanInput").value));
-$("scanInput").addEventListener("keydown", e => { if (e.key === "Enter") runScan($("scanInput").value); });
+async function startScan(mint) {
+  const st = $("scanStatus"), out = $("scanResult");
+  mint = (mint || "").trim();
+  if (!isAddr(mint)) { st.textContent = "That does not look like a valid Solana address."; out.innerHTML = ""; return; }
+  out.innerHTML = ""; $("quickResult").innerHTML = "";
+  st.textContent = "Filing the full scan with the bot's engine…";
+  quickPreview(mint);
+  try {
+    const res = await runJob("scan", mint, 200, st, "Full scan");
+    st.textContent = res ? "" : "The scan did not finish in time. Try again in a moment.";
+    out.innerHTML = res ? renderJobResult(res) : "";
+  } catch (e) {
+    st.textContent = "Could not reach the job bridge: " + e.message;
+  }
+}
+$("scanBtn").addEventListener("click", () => startScan($("scanInput").value));
+$("scanInput").addEventListener("keydown", e => { if (e.key === "Enter") startScan($("scanInput").value); });
 function gotoScan(mint) {
   location.hash = "#/scanner";
   $("scanInput").value = mint;
-  runScan(mint);
+  startScan(mint);
 }
+
+/* ---------- Tools page ---------- */
+const TOOLS = [
+  {id: "scan", label: "Full Scan", arg: "sol", ph: "Token address (mint)", hint: "The exact Telegram /scan: 20+ checks, score and verdict.", timeout: 200},
+  {id: "jejak", label: "Jejak Dev", arg: "sol", ph: "Token address (mint)", hint: "Find the developer behind a token and list every token they launched (GMGN).", timeout: 120},
+  {id: "saldo", label: "Saldo + Scan", arg: "sol", ph: "Wallet address", hint: "Wallet balance, then a full bot scan of its 5 biggest holdings. Can take a minute or two.", timeout: 280},
+  {id: "evm", label: "EVM Balance", arg: "evm", ph: "0x address", hint: "Balances across 5 EVM chains.", timeout: 120},
+  {id: "tanya", label: "Tanya AI", arg: "text", ph: "Ask about any token or concept…", hint: "The bot's Groq AI layer. AI explains; it never gives verdicts.", timeout: 120},
+  {id: "gigax", label: "GigaX", arg: "none", hint: "GigaX index snapshot for Solana tokens.", timeout: 120},
+  {id: "kalibrasi", label: "Kalibrasi", arg: "none", hint: "Calibration: how the scanner's past verdicts actually performed after 24h.", timeout: 60},
+  {id: "rekomendasi", label: "Rekomendasi", arg: "none", hint: "Run the strict screen on demand, strongest product evidence first. Takes a while.", timeout: 280},
+  {id: "paper", label: "Paper Book", arg: "none", hint: "Paper-trading book: simulated positions from bot signals.", timeout: 60},
+  {id: "feed", label: "Feed", arg: "none", hint: "Latest activity from the wallets the bot watches.", timeout: 120},
+  {id: "antrean", label: "Antrean", arg: "none", hint: "Read-only view of prepared queue items. Signing always happens in Phantom, never here.", timeout: 60},
+];
+let activeTool = TOOLS[0];
+function selectTool(t) {
+  activeTool = t;
+  document.querySelectorAll("#toolChips .chip").forEach(c =>
+    c.classList.toggle("active", c.dataset.tool === t.id));
+  $("toolHint").textContent = t.hint;
+  $("toolInput").style.display = t.arg === "none" ? "none" : "";
+  $("toolInput").placeholder = t.ph || "";
+  $("toolStatus").textContent = "";
+  $("toolResult").innerHTML = "";
+}
+$("toolChips").innerHTML = TOOLS.map(t =>
+  `<button class="chip" data-tool="${t.id}">${t.label}</button>`).join("");
+document.querySelectorAll("#toolChips .chip").forEach(c =>
+  c.addEventListener("click", () => selectTool(TOOLS.find(t => t.id === c.dataset.tool))));
+async function runActiveTool() {
+  const st = $("toolStatus"), out = $("toolResult");
+  const arg = activeTool.arg === "none" ? "" : $("toolInput").value.trim();
+  if (activeTool.arg === "sol" && !isAddr(arg)) { st.textContent = "That does not look like a valid Solana address."; return; }
+  if (activeTool.arg === "evm" && !/^0x[0-9a-fA-F]{40}$/.test(arg)) { st.textContent = "That does not look like a valid EVM address (0x + 40 hex chars)."; return; }
+  if (activeTool.arg === "text" && arg.length < 3) { st.textContent = "Type your question first."; return; }
+  out.innerHTML = "";
+  st.textContent = `Filing ${activeTool.label} with the web service…`;
+  try {
+    const res = await runJob(activeTool.id, arg, activeTool.timeout, st, activeTool.label);
+    st.textContent = res ? "" : "The tool did not finish in time. Try again in a moment.";
+    out.innerHTML = res ? renderJobResult(res) : "";
+  } catch (e) {
+    st.textContent = "Could not reach the job bridge: " + e.message;
+  }
+}
+$("toolRunBtn").addEventListener("click", runActiveTool);
+$("toolInput").addEventListener("keydown", e => { if (e.key === "Enter") runActiveTool(); });
+selectTool(TOOLS[0]);
 
 /* ---------- Wallet tools (bot relays) ---------- */
 async function pollResult(path, timeoutMs) {
@@ -460,7 +657,7 @@ async function pollResult(path, timeoutMs) {
 function renderBalance(b) {
   const rows = (b.tokens || []).map(t => `<tr><td>${esc(t.symbol || short(t.mint || ""))}</td>
     <td>${Number(t.amount).toLocaleString("en-US", {maximumFractionDigits: 4})}</td>
-    <td>${t.usd !== undefined ? fmtUsd(t.usd) : (t.value_usd !== undefined ? fmtUsd(t.value_usd) : "—")}</td></tr>`).join("");
+    <td>${t.value_usd !== undefined ? fmtUsd(t.value_usd) : (t.usd !== undefined ? fmtUsd(t.usd) : "—")}</td></tr>`).join("");
   return `<div class="kv">
       <div class="cell"><div class="k">SOL Balance</div><div class="v">${Number(b.sol).toFixed(4)} SOL</div></div>
       <div class="cell"><div class="k">Total Value</div><div class="v">${fmtUsd(b.total_usd)}</div></div>
@@ -468,7 +665,7 @@ function renderBalance(b) {
       <div class="cell"><div class="k">Tokens Held</div><div class="v">${b.token_count ?? 0}</div></div>
     </div>
     ${rows ? `<table><thead><tr><th>Token</th><th>Amount</th><th>Value</th></tr></thead><tbody>${rows}</tbody></table>` : ""}
-    <div class="meta" style="color:var(--muted); font-size:12.5px; margin-top:10px">Fetched by the bot · ${fmtTime(b.fetched_at)}</div>`;
+    <div class="meta" style="color:var(--muted); font-size:12.5px; margin-top:10px">Fetched by the web service · ${fmtTime(b.fetched_at)}</div>`;
 }
 function renderTrace(r) {
   if (r.error) return `<div class="risk warn">⚠️ ${esc(r.error)}</div>`;
@@ -501,13 +698,13 @@ async function walletAction(kind) {
   const st = $("walletStatus"), out = $("walletResult");
   if (!isAddr(addr)) { st.textContent = "That does not look like a valid Solana wallet address."; return; }
   out.innerHTML = "";
-  st.textContent = kind === "balance" ? "Asking the bot for a fresh balance…" : "Bot is tracing this wallet, this can take up to a minute…";
+  st.textContent = kind === "balance" ? "Asking the web service for a fresh balance…" : "The web service is tracing this wallet, this can take up to a minute…";
   try {
     await fetch(API + (kind === "balance" ? "/balance" : "/trace"),
       {method: "POST", headers: {"Content-Type": "application/json"}, body: JSON.stringify({address: addr})});
   } catch (e) { st.textContent = "Could not reach the data bridge."; return; }
   const res = await pollResult((kind === "balance" ? "/balance/" : "/trace/") + addr, kind === "balance" ? 60000 : 120000);
-  if (!res) { st.textContent = "The bot did not answer in time. Try again in a moment."; return; }
+  if (!res) { st.textContent = "The web service did not answer in time. Try again in a moment."; return; }
   st.textContent = "";
   out.innerHTML = kind === "balance" ? renderBalance(res) : renderTrace(res.report || res);
 }
@@ -532,7 +729,7 @@ function feedCard(p, extra) {
     <div class="meta" style="margin-top:9px">
       <a href="${esc(p.url || ("https://dexscreener.com/solana/" + addr))}" target="_blank" rel="noopener">DexScreener</a>
       ${links ? " · " + links : ""} ·
-      <a href="#/scanner" data-scan="${addr}">Quick scan</a>
+      <a href="#/scanner" data-scan="${addr}">Full scan</a>
     </div></div>`;
 }
 async function loadFeed(kind) {
@@ -558,28 +755,29 @@ async function loadFeed(kind) {
 
 /* ---------- Bot commands directory ---------- */
 const COMMANDS = [
-  ["/scan", "Full token scan: 20+ checks, score and verdict (highest is WATCH, never a buy call)."],
-  ["/wallet", "Any wallet's SOL and token balances with USD values."],
-  ["/trace", "Wallet origin trace: first funder, outflows, descendant and sibling wallets."],
-  ["/gigax", "GigaX index snapshot for Solana tokens."],
-  ["/trending", "Most boosted tokens on DexScreener right now."],
-  ["/new · /newtoken", "The raw latest-token feed. Unfiltered: screening is up to you."],
-  ["/rekomendasi", "Tokens that survived autoscreen, strongest product evidence first."],
-  ["/saldo", "Your holdings, each one auto-screened with the full scanner."],
-  ["/feed", "Live activity feed from watched wallets and tokens."],
-  ["/paper", "Paper-trading book: simulated positions from bot signals."],
-  ["/antrean", "The read-only execution queue view (quotes only)."],
-  ["/kalibrasi", "Calibration: how past verdicts actually performed after 24h."],
-  ["/momentum", "Momentum screener: hot tokens that still pass the safety bar."],
-  ["/jejak", "Every token a developer has launched, from GMGN records."],
-  ["/evm", "EVM wallet balances across 5 chains."],
-  ["/tanya", "Ask the bot's AI layer about any token or concept."],
-  ["/watch_token", "Watch a token and get alerted on big moves."],
-  ["/watch_wallet", "Watch a wallet and get alerted on its trades."],
-  ["/watchlist", "Everything you are currently watching."],
+  ["/scan", "Full token scan: 20+ checks, score and verdict (highest is WATCH, never a buy call).", true],
+  ["/wallet", "Any wallet's SOL and token balances with USD values.", true],
+  ["/trace", "Wallet origin trace: first funder, outflows, descendant and sibling wallets.", true],
+  ["/gigax", "GigaX index snapshot for Solana tokens.", true],
+  ["/trending", "Most boosted tokens on DexScreener right now.", true],
+  ["/new · /newtoken", "The raw latest-token feed. Unfiltered: screening is up to you.", true],
+  ["/rekomendasi", "Tokens that survived autoscreen, strongest product evidence first.", true],
+  ["/saldo", "Your holdings, each one auto-screened with the full scanner.", true],
+  ["/feed", "Live activity feed from watched wallets and tokens.", true],
+  ["/paper", "Paper-trading book: simulated positions from bot signals.", true],
+  ["/antrean", "The read-only execution queue view (quotes only).", true],
+  ["/kalibrasi", "Calibration: how past verdicts actually performed after 24h.", true],
+  ["/momentum", "Momentum screener: hot tokens that still pass the safety bar.", false],
+  ["/jejak", "Every token a developer has launched, from GMGN records.", true],
+  ["/evm", "EVM wallet balances across 5 chains.", true],
+  ["/tanya", "Ask the bot's AI layer about any token or concept.", true],
+  ["/watch_token", "Watch a token and get alerted on big moves.", false],
+  ["/watch_wallet", "Watch a wallet and get alerted on its trades.", false],
+  ["/watchlist", "Everything you are currently watching.", false],
 ];
 $("cmdGrid").innerHTML = COMMANDS.map(c =>
-  `<div class="cmd"><div class="c">${c[0]}</div><div class="d">${c[1]}</div></div>`).join("");
+  `<div class="cmd"><div class="c">${c[0]}</div><div class="d">${c[1]}</div>
+   <div class="b"><span class="badge ${c[2] ? "web" : "tg"}">${c[2] ? "ON THE WEB" : "TELEGRAM"}</span></div></div>`).join("");
 
 /* ---------- Wallet connect (read-only, non-custodial) ---------- */
 let provider = null, walletAddr = null;
