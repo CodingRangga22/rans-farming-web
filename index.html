@@ -793,7 +793,8 @@ function feedCard(p, extra) {
     <div class="meta" style="margin-top:9px">
       <a href="${esc(p.url || ("https://dexscreener.com/solana/" + addr))}" target="_blank" rel="noopener">DexScreener</a>
       ${links ? " · " + links : ""} ·
-      <a href="#/scanner" data-scan="${addr}">Full scan</a>
+      <a href="#/scanner" data-scan="${addr}">Full scan</a> ·
+      <a href="#" data-copy="${addr}">Copy CA</a>
     </div></div>`;
 }
 async function loadFeed(kind, force) {
@@ -811,6 +812,19 @@ async function loadFeed(kind, force) {
       isNew ? "" : `<span class="badge" style="margin-left:auto">Boost ${p.totalAmount ?? p.amount ?? "?"}</span>`)).join("");
     list.querySelectorAll("[data-scan]").forEach(a => a.addEventListener("click", e => {
       e.preventDefault(); gotoScan(a.dataset.scan);
+    }));
+    list.querySelectorAll("[data-copy]").forEach(a => a.addEventListener("click", async e => {
+      e.preventDefault();
+      const addr = a.dataset.copy;
+      try { await navigator.clipboard.writeText(addr); }
+      catch (err) {
+        const ta = document.createElement("textarea");
+        ta.value = addr; document.body.appendChild(ta); ta.select();
+        try { document.execCommand("copy"); } catch (e2) {}
+        ta.remove();
+      }
+      const old = a.textContent; a.textContent = "Copied \u2713";
+      setTimeout(() => { a.textContent = old; }, 1200);
     }));
     st.textContent = items.length ? `Showing ${items.length} Solana tokens · source: DexScreener · updated ${new Date().toLocaleTimeString("en-GB")} · auto-refresh 60s` : "No Solana tokens in this feed right now.";
     feedLoaded = true; loadFeed._last = kind;
