@@ -617,7 +617,7 @@ async function quickPreview(mint) {
 async function startScan(mint) {
   const st = $("scanStatus"), out = $("scanResult");
   mint = (mint || "").trim();
-  if (!isAddr(mint)) { st.textContent = "That does not look like a valid Solana address."; out.innerHTML = ""; return; }
+  if (!isAddr(mint)) { st.textContent = "That does not look like a valid Solana address."; out.innerHTML = ""; $("tokenStage").innerHTML = ""; stagePair = null; return; }
   out.innerHTML = ""; $("tokenStage").innerHTML = ""; stagePair = null;
   st.textContent = "Filing the full scan with the bot's engine…";
   quickPreview(mint);
@@ -960,6 +960,12 @@ async function tradeGetQuote() {
   msg.textContent = "";
   const amtStr = $("tradeAmt").value.trim();
   const slip = Number($("tradeSlip").value);
+  if (trade.decimals === null) {
+    try {
+      const info = await rpcCall("getAccountInfo", [trade.mint, {encoding: "jsonParsed"}]);
+      trade.decimals = info.value.data.parsed.info.decimals;
+    } catch (e) {}
+  }
   let inMint, outMint, amountRaw, outDec, outSym;
   if (trade.side === "buy") {
     const sol = parseFloat(amtStr);
