@@ -552,6 +552,21 @@ function renderScanReport(rep) {
   </div>`;
 }
 
+function kalBand(label, v) {
+  if (!v || typeof v !== "object") return "";
+  const n = v.n ?? 0, fell = v.fell ?? 0;
+  const pct = v.fell_pct != null ? Number(v.fell_pct) : (n ? (fell / n) * 100 : 0);
+  const avg = v.avg != null ? Number(v.avg) : null;
+  const avgTxt = avg == null ? "—" : (avg >= 0 ? "+" : "") + avg.toFixed(1) + "%";
+  const avgStyle = avg == null ? "" : (avg >= 0 ? ' style="color:var(--green)"' : ' style="color:var(--red)"');
+  return `<div class="risk"><b>${esc(label)}</b>
+    <div class="kv" style="margin-top:9px">
+      <div class="cell"><div class="k">Tokens</div><div class="v">${n}</div></div>
+      <div class="cell"><div class="k">Fell \u226550% (24h)</div><div class="v">${fell} \u00b7 ${pct.toFixed(1)}%</div></div>
+      <div class="cell"><div class="k">Avg Change 24h</div><div class="v"${avgStyle}>${avgTxt}</div></div>
+    </div></div>`;
+}
+
 function renderJobResult(res) {
   if (!res) return `<div class="risk warn">⚠️ No result came back in time. The server may be busy; try again.</div>`;
   if (res.kind === "error") return `<div class="risk warn">⚠️ ${esc(res.message || "Tool failed.")}</div>`;
@@ -560,8 +575,7 @@ function renderJobResult(res) {
   if (res.kind === "kalibrasi") {
     const s = res.stats || {};
     const bands = s.bands || {};
-    const bandRows = Object.entries(bands).map(([k, v]) =>
-      `<div class="risk"><b>${esc(k)}</b> — ${renderData(v, 2)}</div>`).join("");
+    const bandRows = Object.entries(bands).map(([k, v]) => kalBand(k, v)).join("");
     return `<div class="kv">
       <div class="cell"><div class="k">Total Scans</div><div class="v">${s.total ?? "—"}</div></div>
       <div class="cell"><div class="k">Measured</div><div class="v">${(s.total ?? 0) - (s.pending ?? 0) - (s.nodata ?? 0)}</div></div>
