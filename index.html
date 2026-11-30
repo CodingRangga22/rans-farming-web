@@ -694,8 +694,8 @@ function gotoScan(mint) {
 /* ---------- Login gate: Privy (pengganti PIN, 30 Nov) ---------- */
 let privyUser = null;
 let privyReady = false;
-function showGate() { $("loginGate").style.display = "flex"; }
-function hideGate() { $("loginGate").style.display = "none"; }
+function showGate() { const g = $("loginGate"); if (g) g.style.display = "flex"; }
+function hideGate() { const g = $("loginGate"); if (g) g.style.display = "none"; }
 function bootApp() { route(); loadData(); }
 function gateMsg(t) { $("gateStatus").textContent = t || ""; }
 function onPrivyAuth(user) {
@@ -1295,7 +1295,8 @@ document.addEventListener("click", e => {
 });
 document.addEventListener("keydown", e => { if (e.key === "Escape") { closeScanModal(); closeWatchModal(); } });
 
-showGate();
+if (document.readyState === "loading") document.addEventListener("DOMContentLoaded", showGate);
+else showGate();
 setTimeout(() => { if (!privyReady) gateMsg("Secure login is taking long to load. Check your connection, then reload."); }, 15000);
 setInterval(() => { if (privyUser) loadData(); }, 60000);
 setInterval(() => {
