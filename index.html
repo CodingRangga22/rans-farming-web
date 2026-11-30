@@ -932,6 +932,7 @@ async function sendPushTest() {
     const res = await runJob("pushtest", "", 60, st, "Push test");
     if (!res) { st.textContent = "Push test did not finish in time."; return; }
     if (res.ok && res.sent > 0) st.textContent = "Test sent to " + res.sent + " device(s). Check your notifications.";
+    else if (res.ok && res.errors > 0) st.textContent = "Subscription found, but the server failed to send. The bot log has the reason.";
     else if (res.ok) st.textContent = "Server is ready but no subscription reached it. Enable notifications on this device first.";
     else st.textContent = "Server not ready yet: " + (res.reason || "unknown") + ".";
   } catch (e) {
