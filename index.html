@@ -723,9 +723,14 @@ window.addEventListener("privy-error", e => {
 });
 document.addEventListener("click", async e => {
   const id = e.target.id;
-  if (id !== "gateGoogleBtn" && id !== "gateSendBtn" && id !== "gateVerifyBtn" && id !== "lockBtn") return;
+  if (id !== "gatePhantomBtn" && id !== "gateGoogleBtn" && id !== "gateSendBtn" && id !== "gateVerifyBtn" && id !== "lockBtn") return;
   try {
-    if (id === "gateGoogleBtn") {
+    if (id === "gatePhantomBtn") {
+      gateMsg("Opening Phantom… approve the connection, then sign the message.");
+      const u = await window.privyBridge.loginPhantom();
+      if (u) onPrivyAuth(u);
+      else gateMsg("Phantom login failed. Try again.");
+    } else if (id === "gateGoogleBtn") {
       gateMsg("Opening Google sign-in…");
       await window.privyBridge.loginGoogle();
     } else if (id === "gateSendBtn") {
@@ -1306,31 +1311,57 @@ setInterval(() => {
 </script>
 <div id="loginGate" style="display:none">
   <div class="gate-card">
-    <div class="gate-mark">🌱</div>
+    <div class="gate-badge">🌱</div>
     <h2>Rans Farming</h2>
-    <p class="sub">Private dashboard. Sign in with Privy to continue.</p>
+    <p class="sub">Private screening dashboard.<br>Sign in with Privy to continue.</p>
     <div id="gateActions" style="display:none">
-      <button class="btn btn-primary" id="gateGoogleBtn" type="button">Continue with Google</button>
-      <div class="gate-or">or with email</div>
+      <button class="btn gate-phantom" id="gatePhantomBtn" type="button">
+        <svg width="18" height="18" viewBox="0 0 24 24" fill="none" aria-hidden="true"><rect x="3" y="6" width="18" height="13" rx="3" stroke="currentColor" stroke-width="2"/><circle cx="16.5" cy="12.5" r="1.4" fill="currentColor"/></svg>
+        Continue with Phantom
+      </button>
+      <button class="btn gate-google" id="gateGoogleBtn" type="button">
+        <span class="g-mark">G</span> Continue with Google
+      </button>
+      <div class="gate-or"><span>or continue with email</span></div>
       <input type="email" id="gateEmail" placeholder="you@email.com" autocomplete="email">
-      <button class="btn" id="gateSendBtn" type="button">Send login code</button>
+      <button class="btn gate-send" id="gateSendBtn" type="button">Send login code</button>
       <div id="gateCodeRow" style="display:none">
         <input type="text" id="gateCode" placeholder="Login code from email" autocomplete="one-time-code">
         <button class="btn btn-primary" id="gateVerifyBtn" type="button">Verify and enter</button>
       </div>
     </div>
     <div class="status" id="gateStatus">Loading secure login…</div>
-    <div class="sub" id="gateDid" style="display:none"></div>
+    <div class="sub gate-did" id="gateDid" style="display:none"></div>
+    <div class="gate-foot">Secured by Privy · Non-custodial · Screening only</div>
   </div>
 </div>
 <style>
-  #loginGate{position:fixed; inset:0; background:var(--bg); z-index:200; display:flex; align-items:center; justify-content:center; padding:20px}
-  .gate-card{background:var(--surface); border:1px solid var(--border); border-radius:16px; padding:28px 24px; max-width:360px; width:100%; text-align:center}
-  .gate-card .gate-mark{font-size:34px}
-  .gate-card h2{margin:6px 0 8px}
-  .gate-card input{width:100%; margin:8px 0; text-align:center}
-  .gate-card .btn{width:100%; margin-top:8px}
-  .gate-or{color:var(--muted); font-size:12px; margin:14px 0 4px}
+  #loginGate{position:fixed; inset:0; z-index:200; display:flex; align-items:center; justify-content:center; padding:20px;
+    background:radial-gradient(640px 420px at 50% 30%, rgba(94,234,212,.13), transparent 65%), radial-gradient(900px 600px at 85% 90%, rgba(153,69,255,.10), transparent 60%), var(--bg)}
+  .gate-card{position:relative; background:linear-gradient(180deg, var(--surface2), var(--surface)); border:1px solid var(--border2);
+    border-radius:22px; padding:34px 30px 24px; max-width:400px; width:100%; text-align:center;
+    box-shadow:0 24px 70px rgba(0,0,0,.55), 0 0 0 1px rgba(94,234,212,.05), 0 0 44px rgba(94,234,212,.07)}
+  .gate-card::before{content:""; position:absolute; top:0; left:24px; right:24px; height:1px;
+    background:linear-gradient(90deg, transparent, rgba(94,234,212,.65), transparent)}
+  .gate-badge{width:58px; height:58px; margin:0 auto 12px; display:flex; align-items:center; justify-content:center; font-size:29px;
+    background:linear-gradient(145deg, var(--surface3), var(--surface2)); border:1px solid var(--border2); border-radius:18px;
+    box-shadow:inset 0 1px 0 rgba(255,255,255,.06), 0 8px 22px rgba(0,0,0,.35)}
+  .gate-card h2{margin:2px 0 8px; font-size:24px; letter-spacing:.4px}
+  .gate-card .sub{line-height:1.55}
+  .gate-card input{width:100%; margin:8px 0 2px; text-align:center; padding:12px; border-radius:12px; font-size:15px}
+  .gate-card .btn{width:100%; margin-top:10px; padding:12px; border-radius:12px; font-size:15px; font-weight:700;
+    display:flex; align-items:center; justify-content:center; gap:9px}
+  .gate-phantom{background:linear-gradient(135deg, #9945FF, #6d28d9); color:#fff; border:1px solid rgba(255,255,255,.22)}
+  .gate-phantom:hover{filter:brightness(1.1)}
+  .gate-google{background:#f8fafc; color:#1f2937; border:1px solid #e2e8f0}
+  .gate-google:hover{background:#fff}
+  .gate-google .g-mark{font-weight:900; color:#4285F4; font-size:17px}
+  .gate-send{background:var(--surface3); color:var(--text); border:1px solid var(--border2)}
+  .gate-or{display:flex; align-items:center; gap:12px; color:var(--muted); font-size:12px; margin:18px 0 8px}
+  .gate-or::before, .gate-or::after{content:""; flex:1; height:1px; background:var(--border)}
+  .gate-card .status{min-height:20px; margin-top:14px}
+  .gate-did{font-family:ui-monospace, Menlo, monospace; font-size:11px; word-break:break-all; margin-top:6px}
+  .gate-foot{margin-top:18px; padding-top:14px; border-top:1px solid var(--border); color:var(--muted); font-size:11.5px; letter-spacing:.3px}
 </style>
 <div class="modal" id="watchModal" style="display:none">
   <div class="modal-card">
@@ -1378,6 +1409,33 @@ window.privyBridge = {
   async sendEmailCode(email) { await privy.auth.email.sendCode(email); },
   async loginEmail(email, code) {
     await privy.auth.email.loginWithCode(email, code);
+    const tok = await privy.getAccessToken();
+    window.privyBridge.user = userFromToken(tok);
+    return window.privyBridge.user;
+  },
+  async loginPhantom() {
+    const provider = (window.phantom && window.phantom.solana && window.phantom.solana.isPhantom)
+      ? window.phantom.solana
+      : (window.solana && window.solana.isPhantom ? window.solana : null);
+    if (!provider) throw new Error("Phantom wallet not detected in this browser.");
+    const resp = await provider.connect({ onlyIfTrusted: false });
+    const address = resp.publicKey.toString();
+    const got = await privy.auth.siws.fetchNonce({ address });
+    const statement = "You are proving you own " + address + ".";
+    const message =
+      window.location.host + " wants you to sign in with your Solana account:\n" +
+      address + "\n\n" + statement + "\n\n" +
+      "URI: " + window.location.origin + "\n" +
+      "Version: 1\n" +
+      "Chain ID: mainnet\n" +
+      "Nonce: " + got.nonce + "\n" +
+      "Issued At: " + new Date().toISOString() + "\n" +
+      "Resources:\n- https://privy.io";
+    const signed = await provider.signMessage(new TextEncoder().encode(message), "utf8");
+    let bin = "";
+    signed.signature.forEach(b => { bin += String.fromCharCode(b); });
+    const signature = btoa(bin);
+    await privy.auth.siws.login({ message, signature, walletClientType: "phantom", connectorType: "injected", mode: "login-or-sign-up" });
     const tok = await privy.getAccessToken();
     window.privyBridge.user = userFromToken(tok);
     return window.privyBridge.user;
