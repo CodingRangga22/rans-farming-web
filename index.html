@@ -1298,6 +1298,11 @@ function tradeWalletChanged() {
 
 /* ---------- Wallet connect (read-only, non-custodial) ---------- */
 let provider = null, walletAddr = null;
+function isMobileDevice() { return /Android|iPhone|iPad|iPod/i.test(navigator.userAgent || ""); }
+function openInPhantomApp() {
+  window.location.href = "https://phantom.app/ul/browse/" + encodeURIComponent(window.location.href) +
+    "?ref=" + encodeURIComponent(window.location.origin);
+}
 function getProvider() {
   if (window.phantom && window.phantom.solana) return window.phantom.solana;
   if (window.solana) return window.solana;
@@ -1315,7 +1320,10 @@ async function refreshHeaderBalance() {
 }
 async function connectWallet() {
   provider = getProvider();
-  if (!provider) { window.open("https://phantom.app/", "_blank"); return; }
+  if (!provider) {
+    if (isMobileDevice()) { openInPhantomApp(); return; }
+    window.open("https://phantom.app/", "_blank"); return;
+  }
   try {
     const resp = await provider.connect();
     walletAddr = resp.publicKey.toString();
@@ -1462,7 +1470,14 @@ window.privyBridge = {
     const provider = (window.phantom && window.phantom.solana && window.phantom.solana.isPhantom)
       ? window.phantom.solana
       : (window.solana && window.solana.isPhantom ? window.solana : null);
-    if (!provider) throw new Error("Phantom wallet not detected in this browser.");
+    if (!provider) {
+      if (/Android|iPhone|iPad|iPod/i.test(navigator.userAgent || "")) {
+        window.location.href = "https://phantom.app/ul/browse/" + encodeURIComponent(window.location.href) +
+          "?ref=" + encodeURIComponent(window.location.origin);
+        return null;
+      }
+      throw new Error("Phantom wallet not detected in this browser.");
+    }
     const resp = await provider.connect({ onlyIfTrusted: false });
     const address = resp.publicKey.toString();
     const got = await privy.auth.siws.fetchNonce({ address });
