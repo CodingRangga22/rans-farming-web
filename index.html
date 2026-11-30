@@ -894,9 +894,9 @@ async function refreshPushStatus() {
     const reg = await navigator.serviceWorker.ready;
     const sub = await reg.pushManager.getSubscription();
     if (sub) {
-      st.textContent = "Web notifications are ON on this device. Wallet-watch and token alerts will also arrive here.";
-      btn.textContent = "Notifications On";
-      btn.disabled = true;
+      st.textContent = "Web notifications are ON on this device. Wallet-watch and token alerts will also arrive here. If you switched Privy accounts, tap the button once more to re-register this device.";
+      btn.textContent = "Notifications On (tap to re-sync)";
+      btn.disabled = false;
     } else {
       st.textContent = "Web notifications are off on this device. Enable them to get wallet-watch and token alerts here as well as on Telegram.";
       btn.textContent = "Enable Notifications";
@@ -917,12 +917,13 @@ async function enablePush() {
     const tok = window.privyBridge ? await window.privyBridge.getToken() : null;
     const r = await fetch(API + "/push_sub", { method: "POST", headers: { "Content-Type": "application/json" },
       body: JSON.stringify({ privy_token: tok, subscription: sub.toJSON() }) });
-    if (!r.ok) throw new Error("server returned " + r.status);
-    st.textContent = "Subscribed. Tap Send Test to verify the full chain.";
+    if (!r.ok) throw new Error(r.status === 401 ? "unauthorized: this device is signed in as a different Privy user than the owner account" : "server returned " + r.status);
+    st.textContent = "Subscribed on the server. Tap Send Test to verify the full chain.";
+    const b = $("pushBtn");
+    if (b) { b.textContent = "Notifications On (tap to re-sync)"; b.disabled = false; }
   } catch (e) {
     st.textContent = "Could not subscribe: " + e.message;
   }
-  refreshPushStatus();
 }
 async function sendPushTest() {
   const st = $("pushStatus");
