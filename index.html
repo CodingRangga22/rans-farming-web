@@ -223,7 +223,6 @@
       <a href="#/tracking" data-view="tracking">Tracking</a>
       <a href="#/new" data-view="new">New Tokens</a>
       <a href="#/trending" data-view="trending">Trending</a>
-      <a href="#/commands" data-view="commands">Bot Commands</a>
     </nav>
     <div class="spacer"></div>
     <div class="live"><span class="dot" id="liveDot"></span><span class="txt" id="liveText">connecting…</span></div>
@@ -244,7 +243,6 @@
     <a href="#/tracking" data-view="tracking"><span class="ic">◉</span>Tracking</a>
     <a href="#/new" data-view="new"><span class="ic">✦</span>New Tokens</a>
     <a href="#/trending" data-view="trending"><span class="ic">▲</span>Trending</a>
-    <a href="#/commands" data-view="commands"><span class="ic">☰</span>Bot Commands</a>
     <div class="navnote">Read-only and non-custodial. This app never holds keys and never signs.
       Trades are always signed by you in your own wallet.</div>
   </nav>
@@ -393,17 +391,6 @@
     </div>
 
     <!-- ============ BOT COMMANDS ============ -->
-    <div class="view" id="view-commands">
-      <div class="hero">
-        <h1>Bot <span class="grad">Commands</span></h1>
-        <p>Everything the Vyro bot has learned since day one. Most of it now runs on the web too;
-           the badges show where each command lives.</p>
-      </div>
-      <div style="margin-top:18px">
-        <a class="btn btn-primary" href="https://t.me/ranswebthree_bot" target="_blank" rel="noopener" style="display:inline-block">Open @ranswebthree_bot</a>
-      </div>
-      <div class="cmdgrid" id="cmdGrid"></div>
-    </div>
   </main>
 </div>
 
@@ -430,7 +417,7 @@ const fmtTime = iso => iso ? new Date(iso).toLocaleString("id-ID",
 const isAddr = a => /^[1-9A-HJ-NP-Za-km-z]{32,44}$/.test(a || "");
 
 /* ---------- Router ---------- */
-const VIEWS = ["dashboard", "scanner", "kalibrasi", "wallet", "tracking", "new", "trending", "commands"];
+const VIEWS = ["dashboard", "scanner", "kalibrasi", "wallet", "tracking", "new", "trending"];
 let feedLoaded = false;
 function route() {
   let v = (location.hash || "#/dashboard").replace("#/", "");
@@ -1089,31 +1076,6 @@ async function loadFeed(kind, force) {
   } catch (e) { st.textContent = "Feed unreachable from your network right now."; }
 }
 
-/* ---------- Bot commands directory ---------- */
-const COMMANDS = [
-  ["/scan", "Full token scan: 20+ checks, score and verdict (highest is WATCH, never a buy call).", true],
-  ["/wallet", "Any wallet's SOL and token balances with USD values.", true],
-  ["/trace", "Wallet origin trace: first funder, outflows, descendant and sibling wallets.", true],
-  ["/gigax", "GigaX index snapshot for Solana tokens.", false],
-  ["/trending", "Most boosted tokens on DexScreener right now.", true],
-  ["/new · /newtoken", "The raw latest-token feed. Unfiltered: screening is up to you.", true],
-  ["/rekomendasi", "Tokens that survived autoscreen, strongest product evidence first.", false],
-  ["/saldo", "Your holdings, each one auto-screened with the full scanner.", false],
-  ["/feed", "Live activity feed from watched wallets and tokens.", false],
-  ["/paper", "Paper-trading book: simulated positions from bot signals.", false],
-  ["/antrean", "The read-only execution queue view (quotes only).", false],
-  ["/kalibrasi", "Calibration: how past verdicts actually performed after 24h.", true],
-  ["/momentum", "Momentum screener: hot tokens that still pass the safety bar.", false],
-  ["/jejak", "Every token a developer has launched, from GMGN records.", false],
-  ["/evm", "EVM wallet balances across 5 chains.", false],
-  ["/tanya", "Ask the bot's AI layer about any token or concept.", false],
-  ["/watch_token", "Watch a token and get alerted on big moves.", false],
-  ["/watch_wallet", "Watch a wallet and get alerted on its trades.", false],
-  ["/watchlist", "Everything you are currently watching.", false],
-];
-$("cmdGrid").innerHTML = COMMANDS.map(c =>
-  `<div class="cmd"><div class="c">${c[0]}</div><div class="d">${c[1]}</div>
-   <div class="b"><span class="badge ${c[2] ? "web" : "tg"}">${c[2] ? "ON THE WEB" : "TELEGRAM"}</span></div></div>`).join("");
 
 /* ---------- Trade panel: Jupiter quotes, wallet-signed execution ----------
    Non-custodial by design: this page builds an UNSIGNED swap transaction via
