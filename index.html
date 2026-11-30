@@ -223,6 +223,7 @@
       <a href="#/tracking" data-view="tracking">Tracking</a>
       <a href="#/new" data-view="new">New Tokens</a>
       <a href="#/trending" data-view="trending">Trending</a>
+      <a href="#/momentum" data-view="momentum">Momentum</a>
     </nav>
     <div class="spacer"></div>
     <div class="live"><span class="dot" id="liveDot"></span><span class="txt" id="liveText">connecting…</span></div>
@@ -243,6 +244,7 @@
     <a href="#/tracking" data-view="tracking"><span class="ic">◉</span>Tracking</a>
     <a href="#/new" data-view="new"><span class="ic">✦</span>New Tokens</a>
     <a href="#/trending" data-view="trending"><span class="ic">▲</span>Trending</a>
+    <a href="#/momentum" data-view="momentum"><span class="ic">⚡</span>Momentum</a>
     <div class="navnote">Read-only and non-custodial. This app never holds keys and never signs.
       Trades are always signed by you in your own wallet.</div>
   </nav>
@@ -391,6 +393,21 @@
     </div>
 
     <!-- ============ BOT COMMANDS ============ -->
+    <div class="view" id="view-momentum">
+      <div class="hero">
+        <h1>Momentum <span class="grad">Scanner</span></h1>
+        <p>The bot's speed filter, the same engine as /momentum in Telegram: volume acceleration,
+           buy pressure and turnover versus liquidity, straight from DexScreener pairs. This is a
+           SPEED filter, NOT a safety filter — always run a full scan before buying.</p>
+      </div>
+      <div class="toolbox">
+        <div class="row">
+          <button class="btn btn-primary" id="momBtn">Run Momentum</button>
+        </div>
+        <div class="status" id="momStatus">Manual only — press Run Momentum to fetch the latest movers.</div>
+        <div class="result" id="momResult"></div>
+      </div>
+    </div>
   </main>
 </div>
 
@@ -417,7 +434,7 @@ const fmtTime = iso => iso ? new Date(iso).toLocaleString("id-ID",
 const isAddr = a => /^[1-9A-HJ-NP-Za-km-z]{32,44}$/.test(a || "");
 
 /* ---------- Router ---------- */
-const VIEWS = ["dashboard", "scanner", "kalibrasi", "wallet", "tracking", "new", "trending"];
+const VIEWS = ["dashboard", "scanner", "kalibrasi", "wallet", "tracking", "new", "trending", "momentum"];
 let feedLoaded = false;
 function route() {
   let v = (location.hash || "#/dashboard").replace("#/", "");
@@ -831,6 +848,67 @@ async function runKalibrasi() {
   }
 }
 $("kalBtn").addEventListener("click", runKalibrasi);
+/* ---------- Momentum page ---------- */
+async function runMomentum() {
+  const st = $("momStatus"), out = $("momResult");
+  if (!st || !out) return;
+  st.textContent = "Scanning momentum on the server\u2026";
+  try {
+    const res = await runJob("momentum", "", 120, st, "Momentum");
+    st.textContent = res ? "" : "Momentum did not finish in time. Try again.";
+    out.innerHTML = res ? renderMomentum(res) : "";
+    if (res) bindTokLinks(out);
+  } catch (e) {
+    st.textContent = "Could not reach the job bridge: " + e.message;
+  }
+}
+$("momBtn").addEventListener("click", runMomentum);
+
+function bindTokLinks(root) {
+  root.querySelectorAll("[data-scan]").forEach(a => a.addEventListener("click", e => {
+    e.preventDefault(); gotoScan(a.dataset.scan);
+  }));
+  root.querySelectorAll("[data-copy]").forEach(a => a.addEventListener("click", async e => {
+    e.preventDefault();
+    const addr = a.dataset.copy;
+    try { await navigator.clipboard.writeText(addr); }
+    catch (err) {
+      const ta = document.createElement("textarea");
+      ta.value = addr; document.body.appendChild(ta); ta.select();
+      try { document.execCommand("copy"); } catch (e2) {}
+      ta.remove();
+    }
+    const old = a.textContent; a.textContent = "Copied \u2713";
+    setTimeout(() => { a.textContent = old; }, 1200);
+  }));
+}
+
+function renderMomentum(res) {
+  const rows = (res && res.rows) || [];
+  if (!rows.length) return `<div class="meta">No token passed the momentum filter right now (score 45+). That is a valid result in a quiet market \u2014 Telegram's /momentum would say the same. Try again in a few minutes.</div>`;
+  const money = n => "$" + Math.round(Number(n) || 0).toLocaleString("en-US");
+  return `<div class="grid" style="margin-top:14px">` + rows.map(r => {
+    const m = r.metrics || {};
+    const age = m.age_min == null ? "?" : (m.age_min < 120 ? Math.round(m.age_min) + "m" : (m.age_min / 60).toFixed(1) + "h");
+    const pct = v => v == null ? "?" : (v >= 0 ? "+" : "") + Number(v).toFixed(0) + "%";
+    const notes = (r.notes || []).map(n => `<div class="meta" style="color:var(--amber)">\u26a0\ufe0f ${esc(n)}</div>`).join("");
+    return `<div class="tok"><div class="top">${r.image ? `<img class="icon" src="${esc(r.image)}" alt="" loading="lazy">` : ""}
+      <span class="sym" style="font-size:14.5px">${r.label === "HOT" ? "\ud83d\udd25" : "\ud83c\udf24\ufe0f"} $${esc(r.symbol)}</span>
+      <span class="badge" style="margin-left:auto">${esc(r.label || "")} \u00b7 ${r.score}</span></div>
+      <div class="meta" style="margin-top:9px">Age ${age} \u00b7 Price ${r.price_usd ? "$" + esc(String(r.price_usd)) : "?"}</div>
+      <div class="meta">Vol 5m ${money(m.v5)} (x${Number(m.accel || 0).toFixed(1)} vs hourly avg) \u00b7 Buys ${Math.round((m.buy_ratio || 0) * 100)}% of ${m.n5 || 0} txns/5m</div>
+      <div class="meta">Price 5m ${pct(m.c5)} \u00b7 1h ${pct(m.c1)} \u00b7 Liq ${money(m.liq)} \u00b7 turnover ${Number(m.turnover || 0).toFixed(1)}x/h</div>
+      ${notes}
+      <div class="meta" style="margin-top:9px">
+        <a href="${esc(r.dex_url || "#")}" target="_blank" rel="noopener">DexScreener</a> \u00b7
+        <a href="#/scanner" data-scan="${esc(r.mint)}">Full scan</a> \u00b7
+        <a href="#" data-copy="${esc(r.mint)}">Copy CA</a>
+      </div>
+      <div class="meta mono">${esc(short(r.mint))}</div>
+    </div>`;
+  }).join("") + `</div>`;
+}
+
 
 /* ---------- Tracking page (snapshot watchlists + kelola via PIN) ---------- */
 function renderWatchLists(wallets, tokens) {
