@@ -175,6 +175,7 @@
     <div class="logo"><div class="mark">🌱</div><div><b>RANS FARMING</b><small>Solana Screening Web App</small></div></div>
     <div class="spacer"></div>
     <div class="live"><span class="dot" id="liveDot"></span><span class="txt" id="liveText">connecting…</span></div>
+    <span class="sub" id="privyDid"></span>
     <button class="btn" id="lockBtn" type="button">Lock</button>
     <button class="btn-connect" id="connectBtn">Connect Wallet</button>
   </div>
@@ -461,7 +462,7 @@ async function loadData() {
 /* ---------- Job relay (web Tools + full scan) ---------- */
 async function fileJob(tool, arg) {
   const r = await fetch(API + "/job", {method: "POST", headers: {"Content-Type": "application/json"},
-    body: JSON.stringify({tool, arg: arg || ""})});
+    body: JSON.stringify({tool, arg: arg || "", privy_token: (window.privyBridge ? await window.privyBridge.getToken() : null)})});
   const j = await r.json();
   if (!r.ok || !j.id) throw new Error(j.error || ("HTTP " + r.status));
   return j.id;
@@ -690,42 +691,65 @@ function gotoScan(mint) {
   startScan(mint);
 }
 
-/* ---------- Login gate: PIN sekali di pintu masuk ---------- */
-let webPin = sessionStorage.getItem("rans_pin") || null;
+/* ---------- Login gate: Privy (pengganti PIN, 30 Nov) ---------- */
+let privyUser = null;
+let privyReady = false;
 function showGate() { $("loginGate").style.display = "flex"; }
 function hideGate() { $("loginGate").style.display = "none"; }
 function bootApp() { route(); loadData(); }
-async function tryUnlock() {
-  const st = $("gateStatus");
-  const pin = $("gatePin").value.trim();
-  if (!pin) { st.textContent = "Enter your PIN."; return; }
-  st.textContent = "Checking with the server…";
-  let res = null;
-  try {
-    res = await runJob("auth", pin, 120, st, "Login");
-  } catch (e) {
-    st.textContent = "Could not reach the server: " + e.message;
-    return;
+function gateMsg(t) { $("gateStatus").textContent = t || ""; }
+function onPrivyAuth(user) {
+  privyReady = true;
+  privyUser = user;
+  const did = user && user.id ? user.id : "";
+  if (did) {
+    $("gateDid").style.display = "";
+    $("gateDid").textContent = "Signed in. Your Privy ID: " + did;
+    $("privyDid").textContent = did.replace("did:privy:", "Privy: ");
   }
-  if (!res) { st.textContent = "The server did not answer in time. Try again."; return; }
-  if (res.kind === "error") { st.textContent = res.message || "Wrong PIN."; return; }
-  webPin = pin;
-  sessionStorage.setItem("rans_pin", pin);
-  $("gatePin").value = "";
-  st.textContent = "";
   hideGate();
   bootApp();
 }
-document.addEventListener("click", e => {
-  if (e.target.id === "gateBtn") tryUnlock();
-  else if (e.target.id === "lockBtn") {
-    sessionStorage.removeItem("rans_pin");
-    webPin = null;
-    showGate();
-  }
+window.addEventListener("privy-auth", e => onPrivyAuth(e.detail));
+window.addEventListener("privy-anon", () => {
+  privyReady = true;
+  gateMsg("");
+  $("gateActions").style.display = "";
 });
-document.addEventListener("keydown", e => {
-  if (e.target && e.target.id === "gatePin" && e.key === "Enter") tryUnlock();
+window.addEventListener("privy-error", e => {
+  privyReady = true;
+  gateMsg("Privy error: " + e.detail);
+  $("gateActions").style.display = "";
+});
+document.addEventListener("click", async e => {
+  const id = e.target.id;
+  if (id !== "gateGoogleBtn" && id !== "gateSendBtn" && id !== "gateVerifyBtn" && id !== "lockBtn") return;
+  try {
+    if (id === "gateGoogleBtn") {
+      gateMsg("Opening Google sign-in…");
+      await window.privyBridge.loginGoogle();
+    } else if (id === "gateSendBtn") {
+      const em = $("gateEmail").value.trim();
+      if (!em) { gateMsg("Enter your email first."); return; }
+      gateMsg("Sending code…");
+      await window.privyBridge.sendEmailCode(em);
+      $("gateCodeRow").style.display = "";
+      gateMsg("Code sent. Check your inbox, then enter the code.");
+    } else if (id === "gateVerifyBtn") {
+      const em = $("gateEmail").value.trim();
+      const code = $("gateCode").value.trim();
+      if (!code) { gateMsg("Enter the code from your email."); return; }
+      gateMsg("Verifying…");
+      const u = await window.privyBridge.loginEmail(em, code);
+      if (u) onPrivyAuth(u);
+      else gateMsg("Login failed. Try again.");
+    } else if (id === "lockBtn") {
+      if (window.privyBridge) await window.privyBridge.logout();
+      location.reload();
+    }
+  } catch (err) {
+    gateMsg("Failed: " + (err && err.message || err));
+  }
 });
 
 /* ---------- Kalibrasi page ---------- */
@@ -776,7 +800,7 @@ function renderTracking(d) {
 }
 
 /* ---------- Kelola pantauan: pop-up + PIN (tool "watch") ---------- */
-/* webPin dinyatakan di blok Login gate di bawah. */
+/* Sesi login kini ditangani blok Login gate Privy di bawah. */
 let watchForm = null;
 function openWatchForm(action, kind, address, label) {
   watchForm = {action, kind};
@@ -797,10 +821,9 @@ function closeWatchModal() { $("watchModal").style.display = "none"; }
 async function submitWatchForm() {
   if (!watchForm) return;
   const st = $("watchModalStatus");
-  const pin = webPin;
-  if (!pin) { closeWatchModal(); showGate(); return; }
+  if (!privyUser) { closeWatchModal(); showGate(); return; }
   const payload = {
-    pin, action: watchForm.action, kind: watchForm.kind,
+    action: watchForm.action, kind: watchForm.kind,
     address: $("watchAddr").value.trim(), label: $("watchLabel").value.trim(),
   };
   if (!payload.address) { st.textContent = "Enter an address first."; return; }
@@ -814,17 +837,9 @@ async function submitWatchForm() {
   }
   if (!res) { st.textContent = "The server did not answer in time. Try again."; return; }
   if (res.kind === "error") {
-    if (/PIN/i.test(res.message || "")) {
-      webPin = null;
-      sessionStorage.removeItem("rans_pin");
-      closeWatchModal();
-      showGate();
-      return;
-    }
     st.textContent = res.message || "Failed.";
     return;
   }
-  webPin = pin;
   closeWatchModal();
   renderWatchLists(res.wallets || [], res.tokens || []);
   $("trackStatus").textContent = "Watchlist updated just now. Stats columns refresh with the next snapshot.";
@@ -1280,8 +1295,9 @@ document.addEventListener("click", e => {
 });
 document.addEventListener("keydown", e => { if (e.key === "Escape") { closeScanModal(); closeWatchModal(); } });
 
-if (webPin) { hideGate(); bootApp(); } else { showGate(); }
-setInterval(() => { if (webPin) loadData(); }, 60000);
+showGate();
+setTimeout(() => { if (!privyReady) gateMsg("Secure login is taking long to load. Check your connection, then reload."); }, 15000);
+setInterval(() => { if (privyUser) loadData(); }, 60000);
 setInterval(() => {
   if (location.hash === "#/new") loadFeed("new", true);
   else if (location.hash === "#/trending") loadFeed("trending", true);
@@ -1291,10 +1307,19 @@ setInterval(() => {
   <div class="gate-card">
     <div class="gate-mark">🌱</div>
     <h2>Rans Farming</h2>
-    <p class="sub">Private dashboard. Enter your web PIN once to unlock this browser session.</p>
-    <input type="password" id="gatePin" placeholder="Web PIN" autocomplete="off">
-    <div class="status" id="gateStatus"></div>
-    <button class="btn btn-primary" id="gateBtn" type="button">Unlock</button>
+    <p class="sub">Private dashboard. Sign in with Privy to continue.</p>
+    <div id="gateActions" style="display:none">
+      <button class="btn btn-primary" id="gateGoogleBtn" type="button">Continue with Google</button>
+      <div class="gate-or">or with email</div>
+      <input type="email" id="gateEmail" placeholder="you@email.com" autocomplete="email">
+      <button class="btn" id="gateSendBtn" type="button">Send login code</button>
+      <div id="gateCodeRow" style="display:none">
+        <input type="text" id="gateCode" placeholder="Login code from email" autocomplete="one-time-code">
+        <button class="btn btn-primary" id="gateVerifyBtn" type="button">Verify and enter</button>
+      </div>
+    </div>
+    <div class="status" id="gateStatus">Loading secure login…</div>
+    <div class="sub" id="gateDid" style="display:none"></div>
   </div>
 </div>
 <style>
@@ -1302,8 +1327,9 @@ setInterval(() => {
   .gate-card{background:var(--surface); border:1px solid var(--border); border-radius:16px; padding:28px 24px; max-width:360px; width:100%; text-align:center}
   .gate-card .gate-mark{font-size:34px}
   .gate-card h2{margin:6px 0 8px}
-  .gate-card input{width:100%; margin:14px 0 10px; text-align:center}
-  .gate-card .btn{width:100%}
+  .gate-card input{width:100%; margin:8px 0; text-align:center}
+  .gate-card .btn{width:100%; margin-top:8px}
+  .gate-or{color:var(--muted); font-size:12px; margin:14px 0 4px}
 </style>
 <div class="modal" id="watchModal" style="display:none">
   <div class="modal-card">
@@ -1317,7 +1343,7 @@ setInterval(() => {
         <button class="btn" id="watchCancelBtn" type="button">Cancel</button>
         <button class="btn btn-primary" id="watchSaveBtn" type="button">Save</button>
       </div>
-      <p class="sub">Changes run under the PIN session you unlocked with. If it expires, you will be asked to unlock again.</p>
+      <p class="sub">Changes run under your Privy session. If it expires, sign in again.</p>
     </div>
   </div>
 </div>
@@ -1327,5 +1353,60 @@ setInterval(() => {
     <div id="scanModalBody"></div>
   </div>
 </div>
+<script type="module">
+import Privy, { LocalStorage } from "https://esm.sh/@privy-io/js-sdk-core@0.58.5";
+const privy = new Privy({
+  appId: "cmx2yjlry00am0hkqymftxh4z",
+  clientId: "client-WY6gSBJyKrsviuk6ELxxZ6ku7NETDKmkGsJ5fujs9a2pq",
+  storage: new LocalStorage(),
+});
+function userFromToken(tok) {
+  try {
+    const p = JSON.parse(atob(tok.split(".")[1].replace(/-/g, "+").replace(/_/g, "/")));
+    return p && p.sub ? { id: p.sub } : null;
+  } catch { return null; }
+}
+window.privyBridge = {
+  user: null,
+  async getToken() { try { return await privy.getAccessToken(); } catch { return null; } },
+  async loginGoogle() {
+    const redirectURI = window.location.origin + window.location.pathname;
+    const r = await privy.auth.oauth.generateURL("google", redirectURI);
+    window.location.assign(r.url);
+  },
+  async sendEmailCode(email) { await privy.auth.email.sendCode(email); },
+  async loginEmail(email, code) {
+    await privy.auth.email.loginWithCode(email, code);
+    const tok = await privy.getAccessToken();
+    window.privyBridge.user = userFromToken(tok);
+    return window.privyBridge.user;
+  },
+  async logout() {
+    try {
+      if (privy.auth && privy.auth.logout) await privy.auth.logout();
+      else if (privy.logout) await privy.logout();
+    } catch {}
+    try {
+      Object.keys(localStorage).filter(k => k.toLowerCase().includes("privy")).forEach(k => localStorage.removeItem(k));
+    } catch {}
+  },
+};
+(async () => {
+  try {
+    await privy.initialize();
+    const q = new URLSearchParams(window.location.search);
+    if (q.get("privy_oauth_code")) {
+      await privy.auth.oauth.loginWithCode(q.get("privy_oauth_code"), q.get("privy_oauth_state"));
+      history.replaceState({}, "", window.location.pathname);
+    }
+    const tok = await privy.getAccessToken();
+    window.privyBridge.user = userFromToken(tok);
+  } catch (e) {
+    window.dispatchEvent(new CustomEvent("privy-error", { detail: String(e && e.message || e) }));
+  }
+  const u = window.privyBridge.user;
+  window.dispatchEvent(new CustomEvent(u ? "privy-auth" : "privy-anon", { detail: u }));
+})();
+</script>
 </body>
 </html>
