@@ -221,6 +221,7 @@
       <a href="#/kalibrasi" data-view="kalibrasi">Kalibrasi</a>
       <a href="#/wallet" data-view="wallet">Wallet Tools</a>
       <a href="#/tracking" data-view="tracking">Tracking</a>
+      <a href="#/walletlog" data-view="walletlog">Wallet Log</a>
       <a href="#/new" data-view="new">New Tokens</a>
       <a href="#/trending" data-view="trending">Trending</a>
       <a href="#/momentum" data-view="momentum">Momentum</a>
@@ -242,6 +243,7 @@
     <a href="#/kalibrasi" data-view="kalibrasi"><span class="ic">⚖</span>Kalibrasi</a>
     <a href="#/wallet" data-view="wallet"><span class="ic">◈</span>Wallet Tools</a>
     <a href="#/tracking" data-view="tracking"><span class="ic">◉</span>Tracking</a>
+    <a href="#/walletlog" data-view="walletlog"><span class="ic">📜</span>Wallet Log</a>
     <a href="#/new" data-view="new"><span class="ic">✦</span>New Tokens</a>
     <a href="#/trending" data-view="trending"><span class="ic">▲</span>Trending</a>
     <a href="#/momentum" data-view="momentum"><span class="ic">⚡</span>Momentum</a>
@@ -413,6 +415,19 @@
         <div class="result" id="momResult"></div>
       </div>
     </div>
+    <div class="view" id="view-walletlog">
+      <div class="hero">
+        <h1>Wallet <span class="grad">Log</span></h1>
+        <p>Every transaction alert from your tracked wallets, newest first: what each wallet bought, sold, or sent, with the token involved. Your push notifications open this page.</p>
+      </div>
+      <div class="toolbox">
+        <div class="row">
+          <button class="btn btn-primary" id="wlogRefreshBtn" type="button">Refresh</button>
+        </div>
+        <div class="status" id="wlogStatus">Open this page to load the latest wallet activity.</div>
+      </div>
+      <div id="wlogList"></div>
+    </div>
   </main>
 </div>
 
@@ -439,7 +454,7 @@ const fmtTime = iso => iso ? new Date(iso).toLocaleString("id-ID",
 const isAddr = a => /^[1-9A-HJ-NP-Za-km-z]{32,44}$/.test(a || "");
 
 /* ---------- Router ---------- */
-const VIEWS = ["dashboard", "scanner", "kalibrasi", "wallet", "tracking", "new", "trending", "momentum"];
+const VIEWS = ["dashboard", "scanner", "kalibrasi", "wallet", "tracking", "new", "trending", "momentum", "walletlog"];
 let feedLoaded = false;
 function route() {
   let v = (location.hash || "#/dashboard").replace("#/", "");
@@ -449,6 +464,7 @@ function route() {
     a.classList.toggle("active", a.dataset.view === v));
   if (v === "new" || v === "trending") loadFeed(v);
   if (v === "dashboard") loadDashWallet();
+  if (v === "walletlog") loadWalletLog();
   window.scrollTo({top: 0});
 }
 window.addEventListener("hashchange", route);
@@ -941,6 +957,46 @@ async function sendPushTest() {
 }
 $("pushBtn").addEventListener("click", enablePush);
 $("pushTestBtn").addEventListener("click", sendPushTest);
+/* ---------- Wallet Log ---------- */
+function fmtLogTs(ts) {
+  try {
+    return new Date(ts).toLocaleString("en-GB", { timeZone: "Asia/Jakarta", day: "2-digit", month: "short", hour: "2-digit", minute: "2-digit" }) + " WIB";
+  } catch (e) { return ""; }
+}
+function renderWalletLog(entries) {
+  const box = $("wlogList");
+  if (!box) return;
+  if (!entries.length) {
+    box.innerHTML = `<div class="empty">No wallet activity yet. The next buy, sell, or transfer from a tracked wallet will be logged here.</div>`;
+    return;
+  }
+  box.innerHTML = `<div class="grid" style="margin-top:14px">` + entries.map(en => {
+    const title = (en.label ? esc(en.label) + " \u00b7 " : "") + short(en.address);
+    const found = (String(en.desc || "").match(/[1-9A-HJ-NP-Za-km-z]{32,44}/g) || [])
+      .filter(x => x !== en.address && !(en.signature || "").startsWith(x));
+    const mint = found.length ? found[found.length - 1] : "";
+    return `<div class="tok"><div class="top"><span class="sym" style="font-size:14.5px">\u{1F4DC} ${title}</span>
+      <span class="badge" style="margin-left:auto">${fmtLogTs(en.ts)}</span></div>
+      <div class="meta" style="margin-top:9px">${esc(en.desc || "")}</div>
+      <div class="meta" style="margin-top:9px"><a href="https://solscan.io/tx/${esc(en.signature)}" target="_blank" rel="noopener">View transaction</a>${mint ? ` \u00b7 <a href="#/scanner" data-scan="${mint}">Full scan</a> \u00b7 <a href="#" data-copy="${mint}">Copy CA</a>` : ""}</div></div>`;
+  }).join("") + `</div>`;
+}
+async function loadWalletLog() {
+  const st = $("wlogStatus");
+  if (st) st.textContent = "Loading the latest wallet activity...";
+  try {
+    const r = await fetch(API + "/wallet_log");
+    if (!r.ok) throw new Error("server returned " + r.status);
+    const d = await r.json();
+    const entries = d.entries || [];
+    renderWalletLog(entries);
+    if (st) st.textContent = entries.length ? "Newest first. This log keeps the latest 50 alerts." : "No wallet activity logged yet.";
+  } catch (e) {
+    if (st) st.textContent = "Could not load the wallet log: " + e.message;
+  }
+}
+$("wlogRefreshBtn").addEventListener("click", loadWalletLog);
+
 refreshPushStatus();
 
 
