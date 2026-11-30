@@ -1330,6 +1330,7 @@ function getProvider() {
   if (window.phantom && window.phantom.solana) return window.phantom.solana;
   if (window.solana) return window.solana;
   if (window.solflare) return window.solflare;
+  if (window.mwaProvider) return window.mwaProvider;
   return null;
 }
 async function refreshHeaderBalance() {
@@ -1357,7 +1358,9 @@ async function connectWallet() {
     tradeWalletChanged();
     loadDashWallet();
     if (provider.on) provider.on("disconnect", disconnectWallet);
-  } catch (e) {}
+  } catch (e) {
+    if (provider && provider.isMWA && isMobileDevice()) openInPhantomApp();
+  }
 }
 function disconnectWallet() {
   if (provider && provider.disconnect) provider.disconnect().catch(() => {});
@@ -1463,6 +1466,85 @@ setInterval(() => {
 </div>
 <script type="module">
 import Privy, { LocalStorage } from "https://esm.sh/@privy-io/js-sdk-core@0.58.5";
+/* ---------- Mobile Wallet Adapter (Android): wallet session inside the PWA ---------- */
+let transactFn = null;
+const mwaState = { authToken: null, addrB64: null, addrB58: null };
+const MWA_IDENTITY = { name: "VYRO", uri: window.location.origin + window.location.pathname, icon: "icon.svg" };
+function b64ToBytes(b64) { const bin = atob(b64); const u = new Uint8Array(bin.length); for (let i = 0; i < bin.length; i++) u[i] = bin.charCodeAt(i); return u; }
+const B58_ALPHABET = "123456789ABCDEFGHJKLMNPQRSTUVWXYZabcdefghijkmnopqrstuvwxyz";
+function b58Encode(bytes) {
+  let zeros = 0; while (zeros < bytes.length && bytes[zeros] === 0) zeros++;
+  if (zeros === bytes.length) return "1".repeat(zeros);
+  const digits = [0];
+  for (let i = zeros; i < bytes.length; i++) {
+    let carry = bytes[i];
+    for (let j = 0; j < digits.length; j++) { carry += digits[j] << 8; digits[j] = carry % 58; carry = Math.floor(carry / 58); }
+    while (carry) { digits.push(carry % 58); carry = Math.floor(carry / 58); }
+  }
+  let out = "1".repeat(zeros);
+  for (let i = digits.length - 1; i >= 0; i--) out += B58_ALPHABET[digits[i]];
+  return out;
+}
+async function mwaSession(wallet) {
+  if (mwaState.authToken) {
+    try {
+      const r = await wallet.reauthorize({ auth_token: mwaState.authToken });
+      if (r && r.authToken) { mwaState.authToken = r.authToken; return r; }
+    } catch (e) { /* fall through to a full authorize */ }
+  }
+  const r = await wallet.authorize({ chain: "solana:mainnet", cluster: "mainnet-beta", identity: MWA_IDENTITY });
+  mwaState.authToken = r.authToken;
+  return r;
+}
+async function mwaTransact(fn) {
+  if (typeof transactFn !== "function") throw new Error("Mobile Wallet Adapter is still loading. Try again in a moment.");
+  return transactFn(fn);
+}
+const mwaProvider = {
+  isPhantom: false, isMWA: true, isConnected: false, publicKey: null,
+  async connect() {
+    const acct = await mwaTransact(async (wallet) => { const r = await mwaSession(wallet); return r.accounts[0]; });
+    mwaState.addrB64 = acct.address;
+    mwaState.addrB58 = b58Encode(b64ToBytes(acct.address));
+    this.isConnected = true;
+    const addr = mwaState.addrB58;
+    this.publicKey = { toString: () => addr };
+    return { publicKey: this.publicKey };
+  },
+  async disconnect() {
+    this.isConnected = false; this.publicKey = null;
+    const t = mwaState.authToken; mwaState.authToken = null;
+    if (t) { try { await mwaTransact(async (w) => { await w.deauthorize({ auth_token: t }); }); } catch (e) {} }
+  },
+  on() {},
+  async signMessage(bytes) {
+    const signed = await mwaTransact(async (wallet) => {
+      await mwaSession(wallet);
+      const res = await wallet.signMessages({ addresses: [mwaState.addrB64], payloads: [bytes] });
+      return res[0];
+    });
+    if (signed.length === 64) return { signature: signed };
+    if (signed.length === bytes.length + 64) {
+      let tail = true; for (let i = 0; i < bytes.length; i++) if (signed[64 + i] !== bytes[i]) { tail = false; break; }
+      if (tail) return { signature: signed.slice(0, 64) };
+      let head = true; for (let i = 0; i < bytes.length; i++) if (signed[i] !== bytes[i]) { head = false; break; }
+      if (head) return { signature: signed.slice(bytes.length) };
+    }
+    return { signature: signed.slice(0, 64) };
+  },
+  async signAndSendTransaction(tx) {
+    const sigs = await mwaTransact(async (wallet) => {
+      await mwaSession(wallet);
+      return await wallet.signAndSendTransactions({ transactions: [tx] });
+    });
+    return { signature: sigs[0] };
+  }
+};
+if (/Android/i.test(navigator.userAgent || "")) window.mwaProvider = mwaProvider;
+import("https://esm.sh/@solana-mobile/mobile-wallet-adapter-protocol-web3js@3.0.2")
+  .then((m) => { transactFn = m.transact; })
+  .catch(() => {});
+
 const privy = new Privy({
   appId: "cmx2yjlry00am0hkqymftxh4z",
   clientId: "client-WY6gSBJyKrsviuk6ELxxZ6ku7NETDKmkGsJ5fujs9a2pq",
@@ -1490,9 +1572,10 @@ window.privyBridge = {
     return window.privyBridge.user;
   },
   async loginPhantom() {
+    const mwaOk = typeof transactFn === "function" && /Android/i.test(navigator.userAgent || "");
     const provider = (window.phantom && window.phantom.solana && window.phantom.solana.isPhantom)
       ? window.phantom.solana
-      : (window.solana && window.solana.isPhantom ? window.solana : null);
+      : (window.solana && window.solana.isPhantom ? window.solana : (mwaOk ? mwaProvider : null));
     if (!provider) {
       if (/Android|iPhone|iPad|iPod/i.test(navigator.userAgent || "")) {
         window.location.href = "https://phantom.app/ul/browse/" + encodeURIComponent(window.location.href) +
