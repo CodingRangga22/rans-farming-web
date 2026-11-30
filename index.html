@@ -175,6 +175,7 @@
     <div class="logo"><div class="mark">🌱</div><div><b>RANS FARMING</b><small>Solana Screening Web App</small></div></div>
     <div class="spacer"></div>
     <div class="live"><span class="dot" id="liveDot"></span><span class="txt" id="liveText">connecting…</span></div>
+    <button class="btn" id="lockBtn" type="button">Lock</button>
     <button class="btn-connect" id="connectBtn">Connect Wallet</button>
   </div>
 </header>
@@ -689,6 +690,44 @@ function gotoScan(mint) {
   startScan(mint);
 }
 
+/* ---------- Login gate: PIN sekali di pintu masuk ---------- */
+let webPin = sessionStorage.getItem("rans_pin") || null;
+function showGate() { $("loginGate").style.display = "flex"; }
+function hideGate() { $("loginGate").style.display = "none"; }
+function bootApp() { route(); loadData(); }
+async function tryUnlock() {
+  const st = $("gateStatus");
+  const pin = $("gatePin").value.trim();
+  if (!pin) { st.textContent = "Enter your PIN."; return; }
+  st.textContent = "Checking with the server…";
+  let res = null;
+  try {
+    res = await runJob("auth", pin, 120, st, "Login");
+  } catch (e) {
+    st.textContent = "Could not reach the server: " + e.message;
+    return;
+  }
+  if (!res) { st.textContent = "The server did not answer in time. Try again."; return; }
+  if (res.kind === "error") { st.textContent = res.message || "Wrong PIN."; return; }
+  webPin = pin;
+  sessionStorage.setItem("rans_pin", pin);
+  $("gatePin").value = "";
+  st.textContent = "";
+  hideGate();
+  bootApp();
+}
+document.addEventListener("click", e => {
+  if (e.target.id === "gateBtn") tryUnlock();
+  else if (e.target.id === "lockBtn") {
+    sessionStorage.removeItem("rans_pin");
+    webPin = null;
+    showGate();
+  }
+});
+document.addEventListener("keydown", e => {
+  if (e.target && e.target.id === "gatePin" && e.key === "Enter") tryUnlock();
+});
+
 /* ---------- Kalibrasi page ---------- */
 async function runKalibrasi() {
   const st = $("kalStatus"), out = $("kalResult");
@@ -737,7 +776,7 @@ function renderTracking(d) {
 }
 
 /* ---------- Kelola pantauan: pop-up + PIN (tool "watch") ---------- */
-let webPin = null;
+/* webPin dinyatakan di blok Login gate di bawah. */
 let watchForm = null;
 function openWatchForm(action, kind, address, label) {
   watchForm = {action, kind};
@@ -748,8 +787,6 @@ function openWatchForm(action, kind, address, label) {
   $("watchAddr").readOnly = action !== "add";
   $("watchLabel").value = label || "";
   $("watchLabel").style.display = action === "remove" ? "none" : "";
-  $("watchPinRow").style.display = webPin ? "none" : "";
-  $("watchPin").value = "";
   $("watchModalStatus").textContent = action === "remove"
     ? "Remove " + (label ? label + " (" + short(address) + ")" : short(address)) + " from the watchlist?"
     : "";
@@ -760,8 +797,8 @@ function closeWatchModal() { $("watchModal").style.display = "none"; }
 async function submitWatchForm() {
   if (!watchForm) return;
   const st = $("watchModalStatus");
-  const pin = webPin || $("watchPin").value.trim();
-  if (!pin) { st.textContent = "Enter your web PIN first."; return; }
+  const pin = webPin;
+  if (!pin) { closeWatchModal(); showGate(); return; }
   const payload = {
     pin, action: watchForm.action, kind: watchForm.kind,
     address: $("watchAddr").value.trim(), label: $("watchLabel").value.trim(),
@@ -777,7 +814,13 @@ async function submitWatchForm() {
   }
   if (!res) { st.textContent = "The server did not answer in time. Try again."; return; }
   if (res.kind === "error") {
-    if (/PIN/i.test(res.message || "")) { webPin = null; $("watchPinRow").style.display = ""; }
+    if (/PIN/i.test(res.message || "")) {
+      webPin = null;
+      sessionStorage.removeItem("rans_pin");
+      closeWatchModal();
+      showGate();
+      return;
+    }
     st.textContent = res.message || "Failed.";
     return;
   }
@@ -1237,14 +1280,31 @@ document.addEventListener("click", e => {
 });
 document.addEventListener("keydown", e => { if (e.key === "Escape") { closeScanModal(); closeWatchModal(); } });
 
-route();
-loadData();
-setInterval(loadData, 60000);
+if (webPin) { hideGate(); bootApp(); } else { showGate(); }
+setInterval(() => { if (webPin) loadData(); }, 60000);
 setInterval(() => {
   if (location.hash === "#/new") loadFeed("new", true);
   else if (location.hash === "#/trending") loadFeed("trending", true);
 }, 60000);
 </script>
+<div id="loginGate" style="display:none">
+  <div class="gate-card">
+    <div class="gate-mark">🌱</div>
+    <h2>Rans Farming</h2>
+    <p class="sub">Private dashboard. Enter your web PIN once to unlock this browser session.</p>
+    <input type="password" id="gatePin" placeholder="Web PIN" autocomplete="off">
+    <div class="status" id="gateStatus"></div>
+    <button class="btn btn-primary" id="gateBtn" type="button">Unlock</button>
+  </div>
+</div>
+<style>
+  #loginGate{position:fixed; inset:0; background:var(--bg); z-index:200; display:flex; align-items:center; justify-content:center; padding:20px}
+  .gate-card{background:var(--surface); border:1px solid var(--border); border-radius:16px; padding:28px 24px; max-width:360px; width:100%; text-align:center}
+  .gate-card .gate-mark{font-size:34px}
+  .gate-card h2{margin:6px 0 8px}
+  .gate-card input{width:100%; margin:14px 0 10px; text-align:center}
+  .gate-card .btn{width:100%}
+</style>
 <div class="modal" id="watchModal" style="display:none">
   <div class="modal-card">
     <button class="modal-x" id="watchModalX" type="button" aria-label="Close">✕</button>
@@ -1252,13 +1312,12 @@ setInterval(() => {
     <div class="toolbox">
       <div class="row"><input type="text" id="watchAddr" placeholder="Solana address"></div>
       <div class="row"><input type="text" id="watchLabel" placeholder="Name / label (optional)"></div>
-      <div class="row" id="watchPinRow"><input type="password" id="watchPin" placeholder="Web PIN (from the server .env)"></div>
       <div class="status" id="watchModalStatus"></div>
       <div class="row">
         <button class="btn" id="watchCancelBtn" type="button">Cancel</button>
         <button class="btn btn-primary" id="watchSaveBtn" type="button">Save</button>
       </div>
-      <p class="sub">The PIN is checked on the server and kept only in this page's memory — never stored, never sent anywhere except to your own bot.</p>
+      <p class="sub">Changes run under the PIN session you unlocked with. If it expires, you will be asked to unlock again.</p>
     </div>
   </div>
 </div>
