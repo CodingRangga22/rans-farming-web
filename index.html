@@ -348,8 +348,8 @@
         <h1>Tracking <span class="grad">Wallets &amp; Tokens</span></h1>
         <p>Everything the bot is watching right now: tracked smart-money wallets with their
            performance, and watched tokens with their last seen price. This mirrors /watchlist
-           in Telegram, and you can manage the list right here — every change is gated by
-           the web PIN set on the server.</p>
+           in Telegram, and you can manage the list right here — every change is verified
+           with your Privy login.</p>
       </div>
       <div class="toolbox">
         <div class="row">
@@ -357,6 +357,11 @@
           <button class="btn" id="addTokenBtn" type="button">+ Add Token</button>
         </div>
         <div class="status" id="trackStatus">Add, rename, or remove watches here. Changes apply to the bot immediately; the stats columns refresh with the next snapshot.</div>
+        <div class="row" style="margin-top:12px">
+          <button class="btn" id="pushBtn" type="button">Enable Notifications</button>
+          <button class="btn" id="pushTestBtn" type="button">Send Test</button>
+        </div>
+        <div class="status" id="pushStatus">Web notifications are off on this device. Enable them to get wallet-watch and token alerts here as well as on Telegram.</div>
       </div>
       <section>
         <h2>Tracked Wallets</h2>
@@ -863,6 +868,79 @@ async function runMomentum() {
   }
 }
 $("momBtn").addEventListener("click", runMomentum);
+/* ---------- Web Push notifications ---------- */
+const VAPID_PUBLIC = "BCY2Y19eDII3ZI0VMBy5fkuRCAwCNeodgKxlQc73mHCbgC7SaT1BDeyTOEx96CMZpXqvC9XaA2ihBEHAHr0EclI";
+function urlB64ToBytes(b64) {
+  const pad = "=".repeat((4 - (b64.length % 4)) % 4);
+  const raw = atob((b64 + pad).replace(/-/g, "+").replace(/_/g, "/"));
+  const arr = new Uint8Array(raw.length);
+  for (let i = 0; i < raw.length; i++) arr[i] = raw.charCodeAt(i);
+  return arr;
+}
+async function refreshPushStatus() {
+  const st = $("pushStatus"), btn = $("pushBtn");
+  if (!st || !btn) return;
+  if (!("serviceWorker" in navigator) || !("PushManager" in window) || !("Notification" in window)) {
+    st.textContent = "This browser does not support web notifications.";
+    btn.disabled = true;
+    return;
+  }
+  if (Notification.permission === "denied") {
+    st.textContent = "Notifications are blocked in the browser settings for this site.";
+    btn.disabled = true;
+    return;
+  }
+  try {
+    const reg = await navigator.serviceWorker.ready;
+    const sub = await reg.pushManager.getSubscription();
+    if (sub) {
+      st.textContent = "Web notifications are ON on this device. Wallet-watch and token alerts will also arrive here.";
+      btn.textContent = "Notifications On";
+      btn.disabled = true;
+    } else {
+      st.textContent = "Web notifications are off on this device. Enable them to get wallet-watch and token alerts here as well as on Telegram.";
+      btn.textContent = "Enable Notifications";
+      btn.disabled = false;
+    }
+  } catch (e) {}
+}
+async function enablePush() {
+  const st = $("pushStatus");
+  try {
+    const perm = await Notification.requestPermission();
+    if (perm !== "granted") { st.textContent = "Permission was not granted."; return; }
+    const reg = await navigator.serviceWorker.ready;
+    let sub = await reg.pushManager.getSubscription();
+    if (!sub) {
+      sub = await reg.pushManager.subscribe({ userVisibleOnly: true, applicationServerKey: urlB64ToBytes(VAPID_PUBLIC) });
+    }
+    const tok = window.privyBridge ? await window.privyBridge.getToken() : null;
+    const r = await fetch(API + "/push_sub", { method: "POST", headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({ privy_token: tok, subscription: sub.toJSON() }) });
+    if (!r.ok) throw new Error("server returned " + r.status);
+    st.textContent = "Subscribed. Tap Send Test to verify the full chain.";
+  } catch (e) {
+    st.textContent = "Could not subscribe: " + e.message;
+  }
+  refreshPushStatus();
+}
+async function sendPushTest() {
+  const st = $("pushStatus");
+  if (!st) return;
+  try {
+    const res = await runJob("pushtest", "", 60, st, "Push test");
+    if (!res) { st.textContent = "Push test did not finish in time."; return; }
+    if (res.ok && res.sent > 0) st.textContent = "Test sent to " + res.sent + " device(s). Check your notifications.";
+    else if (res.ok) st.textContent = "Server is ready but no subscription reached it. Enable notifications on this device first.";
+    else st.textContent = "Server not ready yet: " + (res.reason || "unknown") + ".";
+  } catch (e) {
+    st.textContent = "Could not reach the job bridge: " + e.message;
+  }
+}
+$("pushBtn").addEventListener("click", enablePush);
+$("pushTestBtn").addEventListener("click", sendPushTest);
+refreshPushStatus();
+
 
 function bindTokLinks(root) {
   root.querySelectorAll("[data-scan]").forEach(a => a.addEventListener("click", e => {
