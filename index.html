@@ -295,11 +295,12 @@
         <p>This is the bot's real scanner, the exact same engine as Telegram /scan: 20+ checks
            (bundle, insider, dev record, exit math, product evidence, socials), one score, one verdict.
            It runs server-side on the bot's own machine and can take 10–30 seconds.
-           A quick DexScreener/RugCheck preview appears instantly while it works.</p>
+           A quick DexScreener/RugCheck preview appears instantly while it works.
+           EVM tokens (0x addresses, Base first) are scanned by the EVM engine: DexScreener + GoPlus Security, chain detected automatically.</p>
       </div>
       <div class="toolbox">
         <div class="row">
-          <input type="text" id="scanInput" placeholder="Token address (mint), e.g. Cogito6Ss5vhwAqjkrB5jVRr3GXwtmseJqZm9CyUy4di">
+          <input type="text" id="scanInput" placeholder="Token address: Solana mint or EVM 0x address (Base supported)">
           <button class="btn btn-primary" id="scanBtn">Run Full Scan</button>
         </div>
         <div class="status" id="scanStatus"></div>
@@ -591,6 +592,13 @@ function renderData(v, depth) {
   }).join("");
 }
 
+const CHAIN_EXPLORER = { base: "https://basescan.org/token/", ethereum: "https://etherscan.io/token/", bsc: "https://bscscan.com/token/", arbitrum: "https://arbiscan.io/token/", polygon: "https://polygonscan.com/token/", elysium: "https://elysium.kinetiq.xyz/token/" };
+function repAddrHref(rep) {
+  if (rep.chain && rep.chain !== "solana") {
+    return CHAIN_EXPLORER[rep.chain] ? CHAIN_EXPLORER[rep.chain] + (rep.mint || "") : "https://dexscreener.com/" + rep.chain + "/" + (rep.mint || "");
+  }
+  return solscanT(rep.mint || "");
+}
 function renderScanReport(rep) {
   if (!rep) return `<div class="risk warn">⚠️ The scanner returned no report for this address.</div>`;
   const sc = rep.scoring || {};
@@ -609,19 +617,20 @@ function renderScanReport(rep) {
     ["Market Cap", fmtUsd(pair.marketCap || pair.fdv)],
     ["Liquidity (total)", fmtUsd(rep.liquidity_total_usd ?? ((pair.liquidity || {}).usd))],
     ["Age", rep.age_hours !== undefined && rep.age_hours !== null ? Number(rep.age_hours).toFixed(1) + " hours" : "—"],
+    ["Chain", rep.chain_name || (rep.chain ? rep.chain : "Solana")],
     ["Product Evidence", sc.product_level || "—"],
     ["Unknown Checks", sc.unknown_count ?? "—"],
   ];
   return `<div class="tok">
     <div class="top">${icon}<span class="sym">${esc(base.name || "")} ${base.symbol ? "($" + esc(base.symbol) + ")" : ""}</span>
     <span class="score">${sc.score ?? "—"}/100</span></div>
-    <div class="meta"><a class="mono" href="${solscanT(rep.mint || "")}" target="_blank" rel="noopener">${esc(rep.mint || "")}</a></div>
+    <div class="meta"><a class="mono" href="${esc(repAddrHref(rep))}" target="_blank" rel="noopener">${esc(rep.mint || "")}</a></div>
     <div class="kv" style="margin-top:13px">${cells.map(c => `<div class="cell"><div class="k">${c[0]}</div><div class="v">${esc(String(c[1]))}</div></div>`).join("")}</div>
     ${flags ? `<div class="risks">${flags}</div>` : ""}
     <div class="checks">${checks}</div>
     <div class="meta" style="margin-top:12px">Full bot scan, identical to Telegram /scan ·
-      <a href="https://dexscreener.com/solana/${esc(rep.mint || "")}" target="_blank" rel="noopener">DexScreener</a> ·
-      <a href="https://rugcheck.xyz/tokens/${esc(rep.mint || "")}" target="_blank" rel="noopener">RugCheck</a></div>
+      <a href="https://dexscreener.com/${esc(rep.chain || "solana")}/${esc(rep.mint || "")}" target="_blank" rel="noopener">DexScreener</a>${rep.chain && rep.chain !== "solana" ? "" : ` ·
+      <a href="https://rugcheck.xyz/tokens/${esc(rep.mint || "")}" target="_blank" rel="noopener">RugCheck</a>`}</div>
   </div>`;
 }
 
@@ -701,7 +710,8 @@ async function quickPreview(mint) {
   try {
     const r = await fetch("https://api.dexscreener.com/latest/dex/tokens/" + mint);
     const j = await r.json();
-    const pairs = (j.pairs || []).filter(p => p.chainId === "solana");
+    const _isEvm = /^0x[0-9a-fA-F]{40}$/.test(mint);
+    const pairs = (j.pairs || []).filter(p => _isEvm ? p.chainId !== "solana" : p.chainId === "solana");
     pairs.sort((a, b) => ((b.liquidity || {}).usd || 0) - ((a.liquidity || {}).usd || 0));
     pair = pairs[0] || null;
   } catch (e) {}
@@ -728,7 +738,7 @@ async function quickPreview(mint) {
     stats.push(["Freeze Authority", rug.token.freezeAuthority ? "STILL ACTIVE" : "Revoked"]);
   }
   stats.push(["Product Evidence (quick)", ev.level]);
-  const embed = "https://dexscreener.com/solana/" + pair.pairAddress + "?embed=1&theme=dark&info=0&trades=0";
+  const embed = "https://dexscreener.com/" + (pair.chainId || "solana") + "/" + pair.pairAddress + "?embed=1&theme=dark&info=0&trades=0";
   stage.innerHTML = `
   <div class="tok" style="margin-top:16px">
     <div class="top">${icon ? `<img class="icon" src="${esc(icon)}" alt="">` : ""}
@@ -752,7 +762,7 @@ async function quickPreview(mint) {
 async function startScan(mint) {
   const st = $("scanStatus"), out = $("scanResult");
   mint = (mint || "").trim();
-  if (!isAddr(mint)) { st.textContent = "That does not look like a valid Solana address."; out.innerHTML = ""; $("tokenStage").innerHTML = ""; stagePair = null; return; }
+  if (!isAddr(mint) && !/^0x[0-9a-fA-F]{40}$/.test(mint)) { st.textContent = "That does not look like a valid Solana or EVM address."; out.innerHTML = ""; $("tokenStage").innerHTML = ""; stagePair = null; return; }
   out.innerHTML = ""; $("tokenStage").innerHTML = ""; stagePair = null;
   $("scanModalBody").innerHTML = ""; closeScanModal();
   st.textContent = "Filing the full scan with the bot's engine…";
@@ -1377,6 +1387,12 @@ function tradeUpdateSide() {
 function renderTradePanel(mint) {
   const p = $("tradePanel");
   if (!p) return;
+  if (/^0x[0-9a-fA-F]{40}$/.test(mint || "")) {
+    trade.mint = null;
+    p.innerHTML = `<b style="font-family:'Space Grotesk'">Trade</b>
+      <div style="color:var(--muted); font-size:13px; margin-top:10px; line-height:1.55">EVM token. The trading panel is Solana-only for now; EVM swaps arrive in a later phase. Screening above works fully.</div>`;
+    return;
+  }
   trade.mint = mint;
   trade.symbol = (stagePair && stagePair.symbol) || "?";
   trade.side = "buy"; trade.decimals = null; trade.tokBalRaw = null; trade.quote = null; trade.busy = false;
