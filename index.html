@@ -732,7 +732,7 @@ async function quickPreview(mint) {
   }
   if (!pair) { stage.innerHTML = ""; stagePair = null; return; }
   const bt = pair.baseToken || {};
-  stagePair = {pairAddress: pair.pairAddress, symbol: bt.symbol || "?", name: bt.name || ""};
+  stagePair = {pairAddress: pair.pairAddress, symbol: bt.symbol || "?", name: bt.name || "", chainId: pair.chainId || null};
   const info = pair.info || {};
   const icon = info.imageUrl || "";
   const ev = productEvidence(info);
@@ -1400,9 +1400,11 @@ function renderTradePanel(mint) {
   const p = $("tradePanel");
   if (!p) return;
   if (/^0x[0-9a-fA-F]{40}$/.test(mint || "")) {
+    const ch = stagePair && stagePair.chainId;
+    if (ch && EVM_TRADE_CHAINS[ch]) { renderEvmTradePanel(mint, ch); return; }
     trade.mint = null;
     p.innerHTML = `<b style="font-family:'Space Grotesk'">Trade</b>
-      <div style="color:var(--muted); font-size:13px; margin-top:10px; line-height:1.55">EVM token. The trading panel is Solana-only for now; EVM swaps arrive in a later phase. Screening above works fully.</div>`;
+      <div style="color:var(--muted); font-size:13px; margin-top:10px; line-height:1.55">EVM token on ${esc(ch || "an unsupported chain")}. Trading opens chain by chain — Base, Ethereum, BNB Chain, Arbitrum and Polygon are live; this chain is screening-only for now.</div>`;
     return;
   }
   trade.mint = mint;
@@ -1525,6 +1527,302 @@ async function tradeExecute() {
 }
 function tradeWalletChanged() {
   if ($("tradePanel") && trade.mint) { tradeTokenBalance(); tradeShowBalance(); tradeSyncExec(); }
+}
+
+/* ---------- Trade panel EVM: KyberSwap quotes, wallet-signed execution ----------
+   Same non-custodial contract as the Solana panel: this page asks KyberSwap's
+   aggregator to build an UNSIGNED swap transaction; the user's own EVM wallet
+   (Phantom/MetaMask/Rabby injected provider) shows the approval popup and
+   signs. No keys ever touch this page, nothing is sent without the wallet
+   popup, and there is no automatic mode. A first sell may need a separate
+   ERC-20 approve signature first — the wallet shows that popup too. */
+const EVM_NATIVE_TOKEN = "0xEeeeeEeeeEeEeeEeEeEeeEEEeeeeEeeeeeeeEEeE";
+const EVM_TRADE_CHAINS = {
+  base:     {id: 8453,  hex: "0x2105", name: "Base",      native: "ETH", kyber: "base",     explorer: "https://basescan.org",    rpc: "https://mainnet.base.org"},
+  ethereum: {id: 1,     hex: "0x1",    name: "Ethereum",  native: "ETH", kyber: "ethereum", explorer: "https://etherscan.io",    rpc: "https://ethereum-rpc.publicnode.com"},
+  bsc:      {id: 56,    hex: "0x38",   name: "BNB Chain", native: "BNB", kyber: "bsc",      explorer: "https://bscscan.com",     rpc: "https://bsc-dataseed.binance.org"},
+  arbitrum: {id: 42161, hex: "0xa4b1", name: "Arbitrum",  native: "ETH", kyber: "arbitrum", explorer: "https://arbiscan.io",     rpc: "https://arb1.arbitrum.io/rpc"},
+  polygon:  {id: 137,   hex: "0x89",   name: "Polygon",   native: "POL", kyber: "polygon",  explorer: "https://polygonscan.com", rpc: "https://polygon-rpc.com"},
+};
+const KYBER = "https://aggregator-api.kyberswap.com";
+const etrade = {token: null, chain: null, cfg: null, symbol: "?", side: "buy", decimals: null, tokBalRaw: null, quote: null, busy: false, addr: null};
+
+function ethProvider() { return window.ethereum || null; }
+async function evmRead(method, params) {
+  const r = await fetch(etrade.cfg.rpc, {method: "POST", headers: {"Content-Type": "application/json"},
+    body: JSON.stringify({jsonrpc: "2.0", id: 1, method, params})});
+  const j = await r.json();
+  if (j.error) throw new Error(j.error.message || "RPC error");
+  return j.result;
+}
+function padAddr(a) { return String(a).toLowerCase().replace(/^0x/, "").padStart(64, "0"); }
+function parseUnitsStr(str, dec) {
+  const s = String(str || "").trim();
+  if (!/^\d+(\.\d+)?$/.test(s)) return null;
+  const parts = s.split(".");
+  let frac = parts[1] || "";
+  if (frac.length > dec) return null;
+  frac = frac.padEnd(dec, "0");
+  return BigInt(parts[0]) * (10n ** BigInt(dec)) + (frac ? BigInt(frac) : 0n);
+}
+function unitsToStr(raw, dec) {
+  const v = BigInt(raw);
+  const base = 10n ** BigInt(dec);
+  const whole = v / base;
+  const frac = (v % base).toString().padStart(dec, "0").replace(/0+$/, "");
+  return frac ? whole.toString() + "." + frac : whole.toString();
+}
+async function etCall(data) {
+  return await evmRead("eth_call", [{to: etrade.token, data}, "latest"]);
+}
+async function etFetchDecimals() {
+  try {
+    const res = await etCall("0x313ce567");
+    const d = parseInt(res, 16);
+    etrade.decimals = isFinite(d) ? d : 18;
+  } catch (e) { etrade.decimals = 18; }
+}
+async function etFetchBalances() {
+  if (!etrade.addr) { etrade.tokBalRaw = null; etShowBalance(); return; }
+  try {
+    const res = await etCall("0x70a08231" + padAddr(etrade.addr));
+    etrade.tokBalRaw = BigInt(res);
+  } catch (e) { etrade.tokBalRaw = null; }
+  etShowBalance();
+}
+async function etShowBalance() {
+  const el = $("etBal");
+  if (!el) return;
+  if (!etrade.addr) { el.textContent = "wallet not connected"; return; }
+  if (etrade.side === "sell") {
+    el.textContent = etrade.tokBalRaw === null ? "—" : fmtTok(etrade.tokBalRaw.toString(), etrade.decimals) + " " + etrade.symbol;
+    return;
+  }
+  try {
+    const res = await evmRead("eth_getBalance", [etrade.addr, "latest"]);
+    el.textContent = fmtTok(BigInt(res).toString(), 18) + " " + etrade.cfg.native;
+  } catch (e) { el.textContent = "—"; }
+}
+function etInvalidate() {
+  etrade.quote = null;
+  const q = $("etQuote"); if (q) q.innerHTML = "";
+  etSyncExec();
+}
+function etSyncExec() {
+  const x = $("etExec");
+  if (!x) return;
+  let ok = !!etrade.quote && !etrade.busy && !!etrade.addr;
+  const chk = $("etImpactOk");
+  if (ok && chk && !chk.checked) ok = false;
+  x.disabled = !ok;
+  x.textContent = !etrade.addr ? "Connect EVM wallet to trade"
+    : (etrade.side === "buy" ? "Buy " + etrade.symbol : "Sell " + etrade.symbol);
+}
+async function etEnsureChain() {
+  const prov = ethProvider();
+  const cur = await prov.request({method: "eth_chainId"});
+  if (cur && String(cur).toLowerCase() === etrade.cfg.hex) return true;
+  try {
+    await prov.request({method: "wallet_switchEthereumChain", params: [{chainId: etrade.cfg.hex}]});
+    return true;
+  } catch (e) {
+    if (e && e.code === 4902) {
+      await prov.request({method: "wallet_addEthereumChain", params: [{
+        chainId: etrade.cfg.hex, chainName: etrade.cfg.name,
+        nativeCurrency: {name: etrade.cfg.native, symbol: etrade.cfg.native, decimals: 18},
+        rpcUrls: [etrade.cfg.rpc], blockExplorerUrls: [etrade.cfg.explorer]}]});
+      return true;
+    }
+    throw e;
+  }
+}
+async function etConnect() {
+  const msg = $("etMsg");
+  const prov = ethProvider();
+  if (!prov) {
+    if (isMobileDevice()) { openInPhantomApp(); return; }
+    msg.textContent = "No EVM wallet found in this browser. Install Phantom or MetaMask, or open this page inside your wallet app.";
+    return;
+  }
+  try {
+    const accts = await prov.request({method: "eth_requestAccounts"});
+    if (!accts || !accts[0]) throw new Error("No account returned by the wallet.");
+    etrade.addr = accts[0];
+    await etEnsureChain();
+    const cb = $("etConnectBtn");
+    if (cb) cb.textContent = "EVM: " + short(etrade.addr) + " · " + etrade.cfg.name;
+    msg.textContent = "";
+    etFetchBalances();
+    etSyncExec();
+  } catch (e) {
+    if (e && e.code === 4001) msg.textContent = "You rejected the connection in your wallet.";
+    else msg.textContent = "Connect failed: " + (e.message || e);
+  }
+}
+function etUpdateSide() {
+  const b = $("etBuyBtn"), s = $("etSellBtn");
+  if (!b || !s) return;
+  b.className = etrade.side === "buy" ? "on-buy" : "";
+  s.className = etrade.side === "sell" ? "on-sell" : "";
+  $("etPayLabel").textContent = etrade.side === "buy" ? "You pay (" + etrade.cfg.native + ")" : "You pay (" + etrade.symbol + ")";
+  const chips = $("etChips");
+  if (etrade.side === "buy") {
+    chips.innerHTML = [0.001, 0.005, 0.01, 0.05].map(v => `<button type="button" data-amt="${v}">${v}</button>`).join("");
+    chips.querySelectorAll("button").forEach(btn => btn.addEventListener("click", () => {
+      $("etAmt").value = btn.dataset.amt; etInvalidate();
+    }));
+  } else {
+    chips.innerHTML = [25, 50, 75, 100].map(v => `<button type="button" data-pct="${v}">${v}%</button>`).join("");
+    chips.querySelectorAll("button").forEach(btn => btn.addEventListener("click", () => {
+      if (etrade.tokBalRaw === null || etrade.decimals === null) return;
+      const raw = etrade.tokBalRaw * BigInt(btn.dataset.pct) / 100n;
+      $("etAmt").value = unitsToStr(raw, etrade.decimals);
+      etInvalidate();
+    }));
+  }
+  etInvalidate();
+  etShowBalance();
+}
+function renderEvmTradePanel(mint, chainSlug) {
+  const p = $("tradePanel");
+  if (!p) return;
+  etrade.token = mint; etrade.chain = chainSlug; etrade.cfg = EVM_TRADE_CHAINS[chainSlug];
+  etrade.symbol = (stagePair && stagePair.symbol) || "?";
+  etrade.side = "buy"; etrade.decimals = null; etrade.tokBalRaw = null; etrade.quote = null; etrade.busy = false;
+  p.innerHTML = `
+    <div style="display:flex; align-items:baseline; gap:8px; flex-wrap:wrap">
+      <b style="font-family:'Space Grotesk'; font-size:16px">Trade</b>
+      <span style="color:var(--muted); font-size:12px">via KyberSwap · ${esc(etrade.cfg.name)} · signed in your wallet</span>
+    </div>
+    <button class="btn exec" id="etConnectBtn" type="button" style="margin-top:10px">${etrade.addr ? "EVM: " + esc(short(etrade.addr)) + " · " + esc(etrade.cfg.name) : "Connect EVM Wallet"}</button>
+    <div class="seg">
+      <button id="etBuyBtn" type="button">Buy</button>
+      <button id="etSellBtn" type="button">Sell</button>
+    </div>
+    <div class="trow"><span id="etPayLabel">You pay (${esc(etrade.cfg.native)})</span><span>Balance: <b id="etBal">—</b></span></div>
+    <input class="amt" id="etAmt" type="text" inputmode="decimal" placeholder="0.0" autocomplete="off">
+    <div class="chips" id="etChips"></div>
+    <div class="trow"><span>Slippage</span>
+      <select id="etSlip"><option value="50">0.5%</option><option value="100" selected>1%</option><option value="300">3%</option></select></div>
+    <div id="etQuote"></div>
+    <button class="btn exec" id="etQuoteBtn" type="button">Get Quote</button>
+    <button class="btn btn-primary exec" id="etExec" type="button" disabled>Connect EVM wallet to trade</button>
+    <div class="status" id="etMsg" style="margin-top:10px"></div>
+    <div style="color:var(--muted); font-size:12px; line-height:1.55; margin-top:10px">
+      Non-custodial: this page only prepares an unsigned transaction via the KyberSwap
+      router named in your quote. Your wallet shows the approval popup and signs — nothing
+      can be sent without it, and there is no automatic mode. A first sell may ask for a
+      separate ERC-20 approve signature before the swap itself.
+    </div>`;
+  $("etConnectBtn").addEventListener("click", etConnect);
+  $("etBuyBtn").addEventListener("click", () => { etrade.side = "buy"; etUpdateSide(); });
+  $("etSellBtn").addEventListener("click", () => { etrade.side = "sell"; etUpdateSide(); });
+  $("etAmt").addEventListener("input", etInvalidate);
+  $("etSlip").addEventListener("change", etInvalidate);
+  $("etQuoteBtn").addEventListener("click", etGetQuote);
+  $("etExec").addEventListener("click", etExecute);
+  etUpdateSide();
+  etFetchDecimals().then(() => { etFetchBalances(); });
+  const prov = ethProvider();
+  if (prov && !etrade.addr) {
+    prov.request({method: "eth_accounts"}).then(accts => {
+      if (accts && accts[0]) {
+        etrade.addr = accts[0];
+        const cb = $("etConnectBtn");
+        if (cb) cb.textContent = "EVM: " + short(etrade.addr) + " · " + etrade.cfg.name;
+        etFetchBalances(); etSyncExec();
+      }
+    }).catch(() => {});
+  }
+}
+async function etGetQuote() {
+  const msg = $("etMsg");
+  msg.textContent = "";
+  if (etrade.decimals === null) await etFetchDecimals();
+  const amtStr = $("etAmt").value.trim();
+  const slipBps = Number($("etSlip").value);
+  let tokenIn, tokenOut, outDec, outSym, amountIn;
+  if (etrade.side === "buy") {
+    amountIn = parseUnitsStr(amtStr, 18);
+    if (!amountIn || amountIn <= 0n) { msg.textContent = "Enter an amount of " + etrade.cfg.native + " first."; return; }
+    tokenIn = EVM_NATIVE_TOKEN; tokenOut = etrade.token; outDec = etrade.decimals; outSym = etrade.symbol;
+  } else {
+    amountIn = parseUnitsStr(amtStr, etrade.decimals);
+    if (!amountIn || amountIn <= 0n) { msg.textContent = "Enter a token amount first."; return; }
+    if (etrade.tokBalRaw !== null && amountIn > etrade.tokBalRaw) { msg.textContent = "That is more than your token balance."; return; }
+    tokenIn = etrade.token; tokenOut = EVM_NATIVE_TOKEN; outDec = 18; outSym = etrade.cfg.native;
+  }
+  $("etQuote").innerHTML = `<div class="trow"><span>Fetching quote from KyberSwap…</span></div>`;
+  try {
+    const u = `${KYBER}/${etrade.cfg.kyber}/api/v1/routes?tokenIn=${tokenIn}&tokenOut=${tokenOut}&amountIn=${amountIn.toString()}`;
+    const r = await fetch(u, {headers: {"X-Client-Id": "vyro-web"}});
+    const j = await r.json();
+    if (!r.ok || j.code !== 0 || !j.data || !j.data.routeSummary) throw new Error(j.message || ("HTTP " + r.status));
+    const rs = j.data.routeSummary;
+    etrade.quote = {routeSummary: rs, amountIn: amountIn.toString(), slipBps};
+    const inUsd = Number(rs.amountInUsd || 0), outUsd = Number(rs.amountOutUsd || 0);
+    const impact = inUsd > 0 ? Math.max(0, (inUsd - outUsd) / inUsd * 100) : 0;
+    const impactStyle = impact > 15 ? "color:var(--red)" : (impact > 5 ? "color:var(--amber)" : "");
+    const minOut = BigInt(rs.amountOut) * BigInt(10000 - slipBps) / 10000n;
+    $("etQuote").innerHTML = `
+      <div class="trow"><span>You receive ≈</span><b>${fmtTok(rs.amountOut, outDec)} ${esc(outSym)}</b></div>
+      <div class="trow"><span>Minimum received</span><b>${fmtTok(minOut.toString(), outDec)} ${esc(outSym)}</b></div>
+      <div class="trow"><span>Price impact (est.)</span><b style="${impactStyle}">${impact.toFixed(2)}%</b></div>
+      <div class="trow"><span>Route value</span><b>$${outUsd.toFixed(2)} · gas ≈ $${Number(rs.gasUsd || 0).toFixed(3)}</b></div>
+      ${impact > 15 ? `<label style="display:flex; gap:8px; margin-top:11px; color:var(--red); font-size:13px; line-height:1.45"><input type="checkbox" id="etImpactOk"> I understand the price impact is very high (over 15%).</label>` : ""}`;
+    const ok = $("etImpactOk");
+    if (ok) ok.addEventListener("change", etSyncExec);
+    etSyncExec();
+  } catch (e) {
+    etrade.quote = null;
+    $("etQuote").innerHTML = `<div class="trow"><span style="color:var(--amber)">No route, or the quote failed: ${esc(e.message)}</span></div>`;
+    etSyncExec();
+  }
+}
+async function etExecute() {
+  if (!etrade.quote || etrade.busy) return;
+  const msg = $("etMsg");
+  const prov = ethProvider();
+  if (!prov || !etrade.addr) { msg.textContent = "Connect your EVM wallet first."; return; }
+  etrade.busy = true; etSyncExec();
+  try {
+    await etEnsureChain();
+    msg.textContent = "Building the transaction via KyberSwap…";
+    const r = await fetch(`${KYBER}/${etrade.cfg.kyber}/api/v1/route/build`, {method: "POST",
+      headers: {"Content-Type": "application/json", "X-Client-Id": "vyro-web"},
+      body: JSON.stringify({routeSummary: etrade.quote.routeSummary, sender: etrade.addr,
+        recipient: etrade.addr, slippageTolerance: etrade.quote.slipBps})});
+    const j = await r.json();
+    if (!r.ok || j.code !== 0 || !j.data || !j.data.data) throw new Error(j.message || ("HTTP " + r.status));
+    const built = j.data;
+    const router = built.routerAddress;
+    if (!router) throw new Error("The quote did not include a router address.");
+    if (etrade.side === "sell") {
+      const allowance = BigInt(await etCall("0xdd62ed3e" + padAddr(etrade.addr) + padAddr(router)));
+      if (allowance < BigInt(etrade.quote.amountIn)) {
+        msg.textContent = "Step 1 of 2: approve " + etrade.symbol + " in your wallet…";
+        const approveData = "0x095ea7b3" + padAddr(router) + BigInt(etrade.quote.amountIn).toString(16).padStart(64, "0");
+        const ah = await prov.request({method: "eth_sendTransaction", params: [{from: etrade.addr, to: etrade.token, data: approveData, value: "0x0"}]});
+        msg.textContent = "Approve sent, waiting for it to be mined…";
+        let mined = false;
+        for (let i = 0; i < 30 && !mined; i++) {
+          await new Promise(res2 => setTimeout(res2, 3000));
+          try { const rc = await evmRead("eth_getTransactionReceipt", [ah]); if (rc && rc.blockNumber) mined = true; } catch (e) {}
+        }
+        if (!mined) throw new Error("The approve transaction is taking long to mine. Wait a moment, then press the button again for the swap.");
+        msg.textContent = "Approved. Step 2 of 2: confirm the swap in your wallet…";
+      }
+    }
+    const valueHex = "0x" + BigInt(built.transactionValue || "0").toString(16);
+    const hash = await prov.request({method: "eth_sendTransaction", params: [{from: etrade.addr, to: router, data: built.data, value: valueHex}]});
+    msg.innerHTML = `✅ Sent. <a href="${etrade.cfg.explorer}/tx/${esc(String(hash))}" target="_blank" rel="noopener">View on the explorer</a>`;
+    etInvalidate();
+    setTimeout(etFetchBalances, 4000);
+  } catch (e) {
+    if (e && e.code === 4001) msg.textContent = "You rejected the transaction in your wallet. Nothing was sent.";
+    else msg.textContent = "Trade failed: " + (e.message || e);
+  }
+  etrade.busy = false; etSyncExec();
 }
 
 /* ---------- Wallet connect (read-only, non-custodial) ---------- */
